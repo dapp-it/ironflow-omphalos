@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>de.dappit</groupId>
+        <artifactId>iron-open-parent</artifactId>
+        <version>${revision}</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>iron-open-bom</artifactId>
+    <packaging>pom</packaging>
+    <name>Iron-Flow :: Open BOM</name>
+    <description>The tested set: the version of every open Iron-Flow artifact that was released and tested together. A consumer
+        imports it at its parent's version.</description>
+
+    <!-- A consumer writes one literal, its parent's version, and imports this BOM at ${project.parent.version}.
+         An artifact enters this list when its repository has released it and the release was tested together with the rest;
+         until then it is not here. Only de.dappit artifacts stand here: the third-party versions are the parent's, so that
+         importing this BOM never changes a consumer's third-party tree. The installed pom is flattened in the bom mode: it
+         carries no parent, only this list. -->
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>de.dappit</groupId>
+                <artifactId>iron-open-guards</artifactId>
+                <version>${project.version}</version>
+                <type>test-jar</type>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>flatten-maven-plugin</artifactId>
+                <configuration>
+                    <flattenMode>bom</flattenMode>
+                    <!-- No parent and no property in the installed pom: only this list, as written. ${project.version} is read
+                         when a consumer imports it, against this BOM's own version. -->
+                    <pomElements>
+                        <properties>remove</properties>
+                        <dependencyManagement>keep</dependencyManagement>
+                    </pomElements>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

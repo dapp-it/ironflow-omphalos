@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>de.dappit</groupId>
+        <artifactId>iron-open-parent</artifactId>
+        <version>${revision}</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>iron-open-dgs-bom</artifactId>
+    <packaging>pom</packaging>
+    <name>Iron-Flow :: Open DGS BOM</name>
+    <description>The Netflix DGS platform, for the repositories that serve GraphQL with DGS and for them only.</description>
+
+    <!-- NETFLIX DGS 12.2.0-rc.3 IS NOT ON MAVEN CENTRAL. DGS 12.1.1, the latest GA, is built for Spring Boot 4.1 and fails on
+         Boot 4.2.0's graphql-java 26 with NoClassDefFoundError graphql.schema.idl.DirectiveInfo; 12.2.0-rc.3 is built on Boot
+         4.2.0. The pin is exact (netflix-dgs.version, a property of the open parent) and comes from Netflix's own candidate
+         channel, where the release workflow of the tag publishes every "-rc." tag:
+           source   https://github.com/Netflix/dgs-framework tag v12.2.0-rc.3 = commit 09b8e8f635dbf3f574dc9d74c040ee40dc8e6757
+           signed   NetflixOSS key 1EE2E8230365CBF844351FE6134A8CD6A0239B74, the key that signs 12.1.1 on Maven Central
+           checksumPolicy=fail below: Maven refuses a file whose checksum the channel does not vouch for.
+         A pom repository is asked for every artifact, and a pom cannot scope one to a group. Maven's remote repository filter
+         can: .mvn/maven.config switches it on and .mvn/rrf/groupId-netflix-oss-candidates.txt admits com.netflix.graphql.dgs
+         alone. A repository that imports this BOM declares the same repository and the same filter in its own build; nobody
+         else needs either. Going to 12.2.0 GA (on Maven Central) removes the repository block and the filter. -->
+    <repositories>
+        <repository>
+            <id>netflix-oss-candidates</id>
+            <url>https://artifactory-oss.prod.netflix.net/artifactory/maven-oss-candidates</url>
+            <releases>
+                <enabled>true</enabled>
+                <checksumPolicy>fail</checksumPolicy>
+            </releases>
+            <snapshots>
+                <enabled>false</enabled>
+            </snapshots>
+        </repository>
+    </repositories>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.netflix.graphql.dgs</groupId>
+                <artifactId>graphql-dgs-platform-dependencies</artifactId>
+                <version>${netflix-dgs.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>flatten-maven-plugin</artifactId>
+                <configuration>
+                    <flattenMode>bom</flattenMode>
+                    <!-- No parent in the installed pom, and the import as written. The properties stay, resolved: the import
+                         names ${netflix-dgs.version}, a property of the parent, and the installed pom has no parent to read it
+                         from. A consumer's import reads no property of it but that one. -->
+                    <pomElements>
+                        <properties>resolve</properties>
+                        <dependencyManagement>keep</dependencyManagement>
+                    </pomElements>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>de.dappit</groupId>
+        <artifactId>iron-open-parent</artifactId>
+        <version>${revision}</version>
+        <relativePath>../pom.xml</relativePath>
+    </parent>
+
+    <artifactId>iron-open-guards</artifactId>
+    <name>Iron-Flow :: Open Guards</name>
+    <description>The guards every open-source Iron-Flow repository runs over itself: one licence, the licence direction of what it
+        resolves, open poms only, human dignity first with nothing that turns it off, a DGS user's Netflix repository failing
+        closed and filtered to DGS alone, and every file in
+        the file registry. A test-jar; the open parent wires it into every module
+        with code.</description>
+
+    <!-- THE KIT IS ITS TESTS. Its guards live in src/test/java and ship as the test-jar, which surefire in a consumer scans
+         (the open parent's profile iron-open-guards). There is no src/main/java on purpose: that profile is active in every
+         module that has one, so the kit would depend on itself. The main jar therefore holds only Maven's descriptor, and the
+         jar plugin says it is empty. Compile scope below, because a consumer of the test-jar runs the guards with these. -->
+    <dependencies>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>compile</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.assertj</groupId>
+            <artifactId>assertj-core</artifactId>
+            <scope>compile</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.yaml</groupId>
+            <artifactId>snakeyaml</artifactId>
+            <scope>compile</scope>
+        </dependency>
+        <!-- Build order only: this repository's own test (OmphalosOpenParentTest) reads the two BOMs as Maven installs
+             them, so they are flattened before this module's tests run. Test scope: a consumer of the kit never sees them. -->
+        <dependency>
+            <groupId>de.dappit</groupId>
+            <artifactId>iron-open-bom</artifactId>
+            <type>pom</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>de.dappit</groupId>
+            <artifactId>iron-open-dgs-bom</artifactId>
+            <type>pom</type>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- The test-jar holds the guards. This repository's own test of its parent and BOMs stays out of it: a consumer
+                 has neither. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-jar-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>guards-test-jar</id>
+                        <goals>
+                            <goal>test-jar</goal>
+                        </goals>
+                        <configuration>
+                            <excludes>
+                                <exclude>de/dappit/iron/open/guards/Omphalos*</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>attach-test-sources</id>
+                        <goals>
+                            <goal>test-jar-no-fork</goal>
+                        </goals>
+                        <configuration>
+                            <excludes>
+                                <exclude>de/dappit/iron/open/guards/Omphalos*</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>

@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: Apache-2.0
+# The tests of an open Iron-Flow repository: the one reusable workflow every repository calls, by commit sha, never by
+# a branch or a tag (a tag can be moved; a commit cannot):
+#
+#   jobs:
+#     tests:
+#       uses: dapp-it/ironflow-omphalos/.github/workflows/maven-verify.yml@<40-character commit sha>
+#       with:
+#         minimum-tests: <the module's test count in Iron-Flow at the cut>
+#
+# It fails closed: a build that fails is red, and so is a run that executed fewer tests than the caller's floor, or none,
+# a run with a failed test, a run whose reports this run did not write, and a run in which a guard of iron-open-guards
+# did not run in every module with code: every guard its test-jar ships, read from that jar, and HumanDignityGuardTest
+# always (rule 1).
+# JDK 25 and the Maven the open parent requires; no container engine, no secret, no cache, no upload. The token is
+# read-only and a caller cannot widen it here. The action pins are the ones Iron-Flow's own workflows use
+# (.github/workflows/build-and-test.yml:39 and :50 there); nothing was downloaded to write this file.
+name: maven-verify
+
+on:
+  workflow_call:
+    inputs:
+      minimum-tests:
+        description: The fewest tests a green run executes. At the cut it is the module's test count in Iron-Flow; it may only rise.
+        type: number
+        required: true
+
+permissions:
+  contents: read
+
+# The two GitHub actions below are JavaScript actions of the v4 line; this runs them on Node 24.
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      # The Maven the open parent's enforcer requires ([3.10.0,)), from Maven Central, checked against its published
+      # sha512 before it runs. The digest is the text of the release's .sha512 file, read on 2026-12-23 at
+      # https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/3.10.0/apache-maven-3.10.0-bin.tar.gz.sha512 and the
+      # same, byte for byte, at downloads.apache.org and archive.apache.org (maven/maven-3/3.10.0/binaries/); the release's
+      # signature against Maven's KEYS is not checked here yet. curl takes https only, redirects included.
+      MAVEN_VERSION: 3.10.0
+      MAVEN_SHA512: 908b1501bfb420bf7c8affb855534a9c407fd6099367bfb9f2f2dcb8e9799102bffb84518cde74c679bd76870247c6528683abdd620581bffa90f95d92d175aa
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Maven, checked before it runs
+        run: |
+          set -euo pipefail
+          archive="apache-maven-${MAVEN_VERSION}-bin.tar.gz"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --tlsv1.2 \
+            --output "${RUNNER_TEMP}/${archive}" \
+            "https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/${MAVEN_VERSION}/${archive}"
+          echo "${MAVEN_SHA512}  ${RUNNER_TEMP}/${archive}" | sha512sum --check --strict
+          tar --extract --gzip --file "${RUNNER_TEMP}/${archive}" --directory "${RUNNER_TEMP}"
+          echo "${RUNNER_TEMP}/apache-maven-${MAVEN_VERSION}/bin" >> "${GITHUB_PATH}"
+      - name: The tests
+        run: |
+          touch "${RUNNER_TEMP}/tests-started"
+          mvn --batch-mode --no-transfer-progress verify
+      - name: A green run executed at least the floor of tests
+        env:
+          MINIMUM_TESTS: ${{ inputs.minimum-tests }}
+        run: |
+          python3 -I - <<'PY'
+          import glob, os, re, sys, zipfile
+          import xml.etree.ElementTree as ET
+          floor = int(os.environ["MINIMUM_TESTS"])
+          if floor < 1:
+              sys.exit("the floor is below 1: a run without a test is never green")
+          began = os.path.getmtime(os.path.join(os.environ["RUNNER_TEMP"], "tests-started"))
+          reports = sorted(glob.glob("**/target/surefire-reports/TEST-*.xml", recursive=True)
+                           + glob.glob("**/target/failsafe-reports/TEST-*.xml", recursive=True))
+          ran, faults, counts = 0, [], {}
+          for report in reports:
+              if os.path.getmtime(report) < began:
+                  faults.append(f"{report}: was not written by this run's tests")
+              root = ET.parse(report).getroot()
+              here = failed = broke = 0
+              for suite in ([root] if root.tag == "testsuite" else root.iter("testsuite")):
+                  here += int(suite.attrib["tests"]) - int(suite.attrib.get("skipped", "0"))
+                  failed += int(suite.attrib.get("failures", "0"))
+                  broke += int(suite.attrib.get("errors", "0"))
+              if failed or broke:
+                  faults.append(f"{report}: {failed} failed and {broke} broke; a green run has none")
+              ran += here
+              counts[report] = here
+          # The guards of iron-open-guards run in every module with code (the open parent's profile, or the lines by hand): every
+          # guard its test-jar ships, read from the jar where this build put it (the kit's own module in omphalos, the local Maven
+          # repository everywhere else), as surefire picks a test class by default (a top-level class named Test*, *Test, *Tests or
+          # *TestCase); and HumanDignityGuardTest always. Each such module holds each guard's report, and the run holds each once at least.
+          jars = sorted(glob.glob("**/target/iron-open-guards-*-tests.jar", recursive=True)
+                        + glob.glob(os.path.expanduser("~/.m2/repository/de/dappit/iron-open-guards/*/iron-open-guards-*-tests.jar")))
+          shipped = set()
+          for jar in jars:
+              with zipfile.ZipFile(jar) as kit:
+                  for entry in kit.namelist():
+                      name = entry.rsplit("/", 1)[-1]
+                      if name.endswith(".class") and "$" not in name and re.fullmatch(r"Test\w*|\w*(Test|Tests|TestCase)", name[:-len(".class")]):
+                          shipped.add(entry[:-len(".class")].replace("/", "."))
+          if not jars:
+              faults.append("found no test-jar of iron-open-guards, in the kit's module or in the local Maven repository, so nothing says which guards ran")
+          elif not shipped:
+              faults.append(f"{', '.join(jars)}: the test-jar of iron-open-guards ships no guard")
+          guards = sorted(shipped | {"de.dappit.iron.open.guards.HumanDignityGuardTest"})
+          modules = sorted({path[:-len("src/main/java")].rstrip("/") or "." for path in glob.glob("**/src/main/java", recursive=True)
+                            if not {"target", "node_modules"} & set(path.split("/"))})
+          for guard in guards:
+              simple, report = guard.rsplit(".", 1)[-1], f"target/surefire-reports/TEST-{guard}.xml"
+              for module in modules:
+                  if (report if module == "." else f"{module}/{report}") not in counts:
+                      faults.append(f"the guards of iron-open-guards did not run in {module}: no surefire report of {simple} there")
+              held = [one for one in counts if one == report or one.endswith("/" + report)]
+              if not held:
+                  faults.append(f"the guards of iron-open-guards ran nowhere: no surefire report of {simple}")
+              faults += [f"{one}: {simple} ran no test" for one in held if counts[one] < 1]
+          print(f"{ran} tests ran in {len(reports)} reports; the floor is {floor}")
+          if ran < floor:
+              faults.append(f"{ran} tests ran, fewer than the floor of {floor}")
+          if faults:
+              sys.exit("\n".join(faults))
+          PY

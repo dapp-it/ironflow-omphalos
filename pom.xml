@@ -1,0 +1,666 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<project xmlns="http://maven.apache.org/POM/4.0.0" child.project.url.inherit.append.path="false"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.0</version>
+        <relativePath/>
+    </parent>
+
+    <groupId>de.dappit</groupId>
+    <artifactId>iron-open-parent</artifactId>
+    <version>${revision}</version>
+    <packaging>pom</packaging>
+    <name>Iron-Flow :: Open Parent</name>
+    <description>The parent of every open-source Iron-Flow repository: the build plugins, the third-party versions, the licence and
+        the release version. It carries no DGS import (iron-open-dgs-bom does, for its users only), no other licence and no module
+        of another edition.</description>
+
+    <!-- Written here, so that no artifact built from this parent publishes Spring Boot's url, developers and scm, which its
+         parent would hand down. A repository built from this parent names its own url and scm. -->
+    <url>https://github.com/dapp-it/ironflow-omphalos</url>
+
+    <!-- The licence every artifact built from this parent publishes. A repository built from it holds Apache-2.0 sources only:
+         iron-open-guards' SpdxLicenceGuardTest holds every source header and every pom to this one licence. -->
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+
+    <developers>
+        <developer>
+            <name>Iron-Flow contributors</name>
+        </developer>
+    </developers>
+
+    <scm child.scm.url.inherit.append.path="false">
+        <url>https://github.com/dapp-it/ironflow-omphalos</url>
+    </scm>
+
+    <!-- What this repository releases, at one version: the parent, the two BOMs and the guards kit. -->
+    <modules>
+        <module>iron-open-bom</module>
+        <module>iron-open-dgs-bom</module>
+        <module>iron-open-guards</module>
+    </modules>
+
+    <properties>
+        <!-- THE RELEASE VERSION, ONCE. Every pom of this repository names its parent as ${revision} and carries no version of
+             its own; flatten-maven-plugin (below) writes the number into the poms Maven installs, so a consumer reads 2.1.0
+             and not an unresolved reference. A release is this one line. -->
+        <revision>2.1.0</revision>
+        <!-- The version of this repository's artifacts as a consumer's build reads it: the profile iron-open-guards below
+             names the kit by it. In the installed pom it is the number (flatten resolves ${revision} wherever it stands),
+             so a consumer's own revision never changes it. -->
+        <iron-open.version>${revision}</iron-open.version>
+        <java.version>25</java.version>
+        <!-- The oldest Maven this build was proven with; the enforcer below refuses an older one. -->
+        <required-maven.version>3.10.0</required-maven.version>
+        <!-- The Netflix DGS release candidate. Only iron-open-dgs-bom reads it; the number lives here because every version
+             of this repository is a property of its root. It is not on Maven Central: see iron-open-dgs-bom. -->
+        <netflix-dgs.version>12.2.0-rc.3</netflix-dgs.version>
+        <!-- springdoc 3.x is the Spring Boot 4 line; 2.x targets Boot 3. One version for every service, so that each
+             describes its REST surface the same way. -->
+        <springdoc.version>3.2.1</springdoc.version>
+        <spring-cloud.version>2026.0.0</spring-cloud.version>
+        <!-- Hadoop (through Iceberg and Parquet) brings commons-io 2.16.1, while commons-csv 1.14 calls a class added later;
+             the mismatch is invisible at compile time and fails at the first CSV read. -->
+        <commons-io.version>2.19.0</commons-io.version>
+        <!-- 42.7.4 to 42.7.11 ignore channelBinding=require without a word (CVE-2026-54291). -->
+        <postgresql.version>42.7.14</postgresql.version>
+        <!-- One Bouncy Castle line for bcprov, bcpkix and bcutil: three jars that disagree fail with NoClassDefFoundError.
+             1.86 is the line the Pulsar 4.2.5 client is built for. -->
+        <bcprov.version>1.86</bcprov.version>
+        <iceberg.version>1.10.1</iceberg.version>
+        <arrow.version>19.0.0</arrow.version>
+        <hadoop.version>3.5.0</hadoop.version>
+        <parquet.version>1.17.1</parquet.version>
+        <aws.sdk.version>2.44.4</aws.sdk.version>
+        <bucket4j.version>8.10.1</bucket4j.version>
+        <archunit.version>1.4.2</archunit.version>
+        <!-- Every third-party version a module built from this parent uses is a property here and is managed below: a module
+             declares a dependency without a version. -->
+        <avro.version>1.12.0</avro.version>
+        <!-- ISO 18013-5 mdoc verification: Authlete's CBOR/COSE/CWT library, Apache-2.0, pure Java. -->
+        <authlete-cbor.version>1.21</authlete-cbor.version>
+        <aircompressor.version>2.0.3</aircompressor.version>
+        <commons-csv.version>1.14.1</commons-csv.version>
+        <java-json-canonicalization.version>1.1</java-json-canonicalization.version>
+        <json-schema-validator.version>1.5.1</json-schema-validator.version>
+        <jsqlparser.version>5.4</jsqlparser.version>
+        <nimbus-jose-jwt.version>10.4</nimbus-jose-jwt.version>
+        <opendal.version>0.46.4</opendal.version>
+        <!-- The native library's classifier: linux-x86_64. Other platforms would be chosen with os-maven-plugin. -->
+        <opendal.native.classifier>linux-x86_64</opendal.native.classifier>
+        <!-- OpenTelemetry has two release lines. The SDK line (io.opentelemetry:*) is Spring Boot's ${opentelemetry.version};
+             Boot manages its stable artifacts, and its alpha artifacts come from opentelemetry-bom-alpha below at the same
+             version. The instrumentation line (io.opentelemetry.instrumentation:*) is pinned here, at the release BUILT FOR
+             Boot's SDK (its release notes name the SDK it targets). The enforcer below fails every module when the two stop
+             matching, and when a resolved artifact of either group is off its line: mixed lines fail at start with
+             NoSuchMethodError or a missing class. -->
+        <opentelemetry-sdk.version>${opentelemetry.version}</opentelemetry-sdk.version>
+        <opentelemetry-instrumentation.version>2.34.0</opentelemetry-instrumentation.version>
+        <opentelemetry-instrumentation.sdk.version>1.68.0</opentelemetry-instrumentation.sdk.version>
+        <opentelemetry-logback-appender.version>${opentelemetry-instrumentation.version}-alpha</opentelemetry-logback-appender.version>
+        <parsson.version>1.1.7</parsson.version>
+        <poi.version>5.4.1</poi.version>
+        <titanium-json-ld.version>1.4.1</titanium-json-ld.version>
+        <zxing.version>3.5.3</zxing.version>
+        <!-- Lines a module selects FOR ITSELF over the Boot BOM, by setting the Boot property to ${one of these} in its own pom.
+             The workqueue line: the Boot BOM pins the workqueue kit and the SQL rules were proven with. -->
+        <workqueue-line.jackson-bom.version>3.2.3</workqueue-line.jackson-bom.version>
+        <workqueue-line.jackson-2-bom.version>2.22.3</workqueue-line.jackson-2-bom.version>
+        <workqueue-line.pulsar.version>5.0.0</workqueue-line.pulsar.version>
+        <workqueue-line.opentelemetry.version>1.66.0</workqueue-line.opentelemetry.version>
+        <!-- The instrumentation release built for that SDK: the pair the one-release-line rule checks. -->
+        <workqueue-line.opentelemetry-instrumentation.version>2.32.0</workqueue-line.opentelemetry-instrumentation.version>
+        <workqueue-line.postgresql.version>42.7.14</workqueue-line.postgresql.version>
+        <!-- Pulsar 5.0.0's BOM brings Bouncy Castle 1.86 (its client is built against it). -->
+        <workqueue-line.bcprov.version>1.86</workqueue-line.bcprov.version>
+        <workqueue-line.mysql.version>26.10.0</workqueue-line.mysql.version>
+        <!-- The reactive security kit's consumers line (mvn test -P consumers-line): the Boot 4.1.1 line its consumers run. -->
+        <consumers-line.spring-boot.version>4.1.1</consumers-line.spring-boot.version>
+        <consumers-line.spring-framework.version>7.0.9</consumers-line.spring-framework.version>
+        <consumers-line.spring-security.version>7.1.1</consumers-line.spring-security.version>
+        <consumers-line.spring-graphql.version>2.0.5</consumers-line.spring-graphql.version>
+        <consumers-line.reactor-bom.version>2025.0.7</consumers-line.reactor-bom.version>
+        <consumers-line.micrometer.version>1.17.1</consumers-line.micrometer.version>
+        <consumers-line.micrometer-tracing.version>1.7.1</consumers-line.micrometer-tracing.version>
+        <consumers-line.netty.version>4.2.17.Final</consumers-line.netty.version>
+        <consumers-line.jackson-bom.version>3.1.5</consumers-line.jackson-bom.version>
+        <!-- Build plugins: managed in pluginManagement below. -->
+        <flatten-maven-plugin.version>1.7.3</flatten-maven-plugin.version>
+        <jacoco-maven-plugin.version>0.8.14</jacoco-maven-plugin.version>
+        <dependency-check-maven.version>12.2.2</dependency-check-maven.version>
+        <cyclonedx-maven-plugin.version>2.9.1</cyclonedx-maven-plugin.version>
+        <odc.skip>false</odc.skip>
+        <odc.data.directory>${user.home}/.cache/dependency-check</odc.data.directory>
+        <odc.nvd.valid.hours>24</odc.nvd.valid.hours>
+    </properties>
+
+    <!-- No <repositories>: everything this parent manages is on Maven Central. The one artifact that is not, the DGS release
+         candidate, is declared by iron-open-dgs-bom together with the repository it comes from. -->
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- This repository's own BOMs at its own version (iron-open.version, never a consumer's project.version), so that
+                 a module names them without one. Managed, not imported: the parent imports neither. -->
+            <dependency>
+                <groupId>de.dappit</groupId>
+                <artifactId>iron-open-bom</artifactId>
+                <version>${iron-open.version}</version>
+                <type>pom</type>
+            </dependency>
+            <dependency>
+                <groupId>de.dappit</groupId>
+                <artifactId>iron-open-dgs-bom</artifactId>
+                <version>${iron-open.version}</version>
+                <type>pom</type>
+            </dependency>
+            <dependency>
+                <groupId>commons-io</groupId>
+                <artifactId>commons-io</artifactId>
+                <version>${commons-io.version}</version>
+            </dependency>
+            <!-- iceberg-core 1.10.1 requires Avro 1.12, but parquet-avro 1.17.1 declares 1.11.5 nearer, and the first native
+                 Iceberg write then fails with NoSuchMethodError at runtime. Managed once, so every module resolves 1.12. -->
+            <dependency>
+                <groupId>org.apache.avro</groupId>
+                <artifactId>avro</artifactId>
+                <version>${avro.version}</version>
+            </dependency>
+            <!-- The two OpenTelemetry alpha lines Spring Boot's BOM does not manage (see opentelemetry-instrumentation.version). -->
+            <dependency>
+                <groupId>io.opentelemetry</groupId>
+                <artifactId>opentelemetry-bom-alpha</artifactId>
+                <version>${opentelemetry-sdk.version}-alpha</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry.instrumentation</groupId>
+                <artifactId>opentelemetry-instrumentation-bom-alpha</artifactId>
+                <version>${opentelemetry-instrumentation.version}-alpha</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <dependency>
+                <groupId>org.springframework.cloud</groupId>
+                <artifactId>spring-cloud-dependencies</artifactId>
+                <version>${spring-cloud.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- CVE-2025-67721: aircompressor at the patched version. -->
+            <dependency>
+                <groupId>io.airlift</groupId>
+                <artifactId>aircompressor</artifactId>
+                <version>${aircompressor.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.springdoc</groupId>
+                <artifactId>springdoc-openapi-starter-webflux-ui</artifactId>
+                <version>${springdoc.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.springdoc</groupId>
+                <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+                <version>${springdoc.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.apicatalog</groupId>
+                <artifactId>titanium-json-ld</artifactId>
+                <version>${titanium-json-ld.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.bucket4j</groupId>
+                <artifactId>bucket4j-core</artifactId>
+                <version>${bucket4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.github.jsqlparser</groupId>
+                <artifactId>jsqlparser</artifactId>
+                <version>${jsqlparser.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.google.zxing</groupId>
+                <artifactId>core</artifactId>
+                <version>${zxing.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.networknt</groupId>
+                <artifactId>json-schema-validator</artifactId>
+                <version>${json-schema-validator.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.nimbusds</groupId>
+                <artifactId>nimbus-jose-jwt</artifactId>
+                <version>${nimbus-jose-jwt.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.authlete</groupId>
+                <artifactId>cbor</artifactId>
+                <version>${authlete-cbor.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.github.erdtman</groupId>
+                <artifactId>java-json-canonicalization</artifactId>
+                <version>${java-json-canonicalization.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.opentelemetry.instrumentation</groupId>
+                <artifactId>opentelemetry-logback-appender-1.0</artifactId>
+                <version>${opentelemetry-logback-appender.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.arrow</groupId>
+                <artifactId>arrow-memory-netty</artifactId>
+                <version>${arrow.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.arrow</groupId>
+                <artifactId>arrow-memory-unsafe</artifactId>
+                <version>${arrow.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.arrow</groupId>
+                <artifactId>arrow-vector</artifactId>
+                <version>${arrow.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-csv</artifactId>
+                <version>${commons-csv.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.hadoop</groupId>
+                <artifactId>hadoop-common</artifactId>
+                <version>${hadoop.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.hadoop</groupId>
+                <artifactId>hadoop-mapreduce-client-core</artifactId>
+                <version>${hadoop.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.iceberg</groupId>
+                <artifactId>iceberg-aws</artifactId>
+                <version>${iceberg.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.iceberg</groupId>
+                <artifactId>iceberg-azure</artifactId>
+                <version>${iceberg.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.iceberg</groupId>
+                <artifactId>iceberg-core</artifactId>
+                <version>${iceberg.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.iceberg</groupId>
+                <artifactId>iceberg-data</artifactId>
+                <version>${iceberg.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.iceberg</groupId>
+                <artifactId>iceberg-gcp</artifactId>
+                <version>${iceberg.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.iceberg</groupId>
+                <artifactId>iceberg-parquet</artifactId>
+                <version>${iceberg.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.opendal</groupId>
+                <artifactId>opendal-java</artifactId>
+                <version>${opendal.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.opendal</groupId>
+                <artifactId>opendal-java</artifactId>
+                <version>${opendal.version}</version>
+                <classifier>${opendal.native.classifier}</classifier>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.parquet</groupId>
+                <artifactId>parquet-avro</artifactId>
+                <version>${parquet.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.parquet</groupId>
+                <artifactId>parquet-hadoop</artifactId>
+                <version>${parquet.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.poi</groupId>
+                <artifactId>poi-ooxml</artifactId>
+                <version>${poi.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.bouncycastle</groupId>
+                <artifactId>bcpkix-jdk18on</artifactId>
+                <version>${bcprov.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.bouncycastle</groupId>
+                <artifactId>bcprov-jdk18on</artifactId>
+                <version>${bcprov.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.bouncycastle</groupId>
+                <artifactId>bcutil-jdk18on</artifactId>
+                <version>${bcprov.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.eclipse.parsson</groupId>
+                <artifactId>parsson</artifactId>
+                <version>${parsson.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.postgresql</groupId>
+                <artifactId>postgresql</artifactId>
+                <version>${postgresql.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>apache-client</artifactId>
+                <version>${aws.sdk.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>kms</artifactId>
+                <version>${aws.sdk.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>s3</artifactId>
+                <version>${aws.sdk.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>software.amazon.awssdk</groupId>
+                <artifactId>sts</artifactId>
+                <version>${aws.sdk.version}</version>
+            </dependency>
+            <!-- ArchUnit: architecture tests; test scope only. -->
+            <dependency>
+                <groupId>com.tngtech.archunit</groupId>
+                <artifactId>archunit-junit5</artifactId>
+                <version>${archunit.version}</version>
+                <scope>test</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <build>
+        <pluginManagement>
+            <plugins>
+                <!-- The versions of the plugins a module names without one. -->
+                <plugin>
+                    <groupId>org.jacoco</groupId>
+                    <artifactId>jacoco-maven-plugin</artifactId>
+                    <version>${jacoco-maven-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.owasp</groupId>
+                    <artifactId>dependency-check-maven</artifactId>
+                    <version>${dependency-check-maven.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.cyclonedx</groupId>
+                    <artifactId>cyclonedx-maven-plugin</artifactId>
+                    <version>${cyclonedx-maven-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>flatten-maven-plugin</artifactId>
+                    <version>${flatten-maven-plugin.version}</version>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+        <plugins>
+            <!-- ${revision} in the installed poms. A pom Maven installs keeps <version>${revision}</version> unless it is
+                 flattened, and a consumer could not resolve it. resolveCiFriendliesOnly rewrites only ${revision}, ${sha1} and
+                 ${changelist}; every other part of the pom is installed as written. The two BOMs override the mode (bom), so
+                 that their installed poms carry no parent. The generated .flattened-pom.xml is git-ignored. Eclipse (m2e) has
+                 no lifecycle mapping for this plugin and does not need it: the m2e instruction tells it to skip the goal. -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>flatten-maven-plugin</artifactId>
+                <configuration>
+                    <flattenMode>resolveCiFriendliesOnly</flattenMode>
+                    <updatePomFile>true</updatePomFile>
+                </configuration>
+                <executions>
+                    <execution>
+                        <?m2e ignore?>
+                        <id>flatten</id>
+                        <phase>process-resources</phase>
+                        <goals>
+                            <goal>flatten</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <?m2e ignore?>
+                        <id>flatten-clean</id>
+                        <phase>clean</phase>
+                        <goals>
+                            <goal>clean</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <parameters>true</parameters>
+                </configuration>
+            </plugin>
+            <!-- The enforcer's version is Spring Boot's. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-enforcer-plugin</artifactId>
+                <executions>
+                    <!-- Exact versions only: no version range, LATEST, RELEASE or SNAPSHOT anywhere in the resolved tree, and the
+                         Maven and Java this build was proven with. A build that resolves a moving version can change between two
+                         runs of the same commit. -->
+                    <execution>
+                        <?m2e ignore?>
+                        <id>exact-versions</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireMavenVersion>
+                                    <version>[${required-maven.version},)</version>
+                                </requireMavenVersion>
+                                <requireJavaVersion>
+                                    <version>[${java.version},)</version>
+                                </requireJavaVersion>
+                                <banDynamicVersions/>
+                                <requireReleaseDeps>
+                                    <message>A dependency is a SNAPSHOT: a release of this parent builds against releases only.</message>
+                                </requireReleaseDeps>
+                            </rules>
+                        </configuration>
+                    </execution>
+                    <!-- ONE OpenTelemetry release line per group, judged on the RESOLVED dependencies (see
+                         opentelemetry-instrumentation.version above). No version number is written here. -->
+                    <execution>
+                        <?m2e ignore?>
+                        <id>one-opentelemetry-release-line</id>
+                        <phase>validate</phase>
+                        <goals>
+                            <goal>enforce</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <requireProperty>
+                                    <property>opentelemetry-instrumentation.sdk.version</property>
+                                    <regex>\Q${opentelemetry-sdk.version}\E</regex>
+                                    <regexMessage>Spring Boot's OpenTelemetry SDK is ${opentelemetry-sdk.version}, but the instrumentation release pinned in the open parent
+                                        (opentelemetry-instrumentation.version ${opentelemetry-instrumentation.version}) was built for the SDK
+                                        ${opentelemetry-instrumentation.sdk.version}. Move opentelemetry-instrumentation.version to the release built for SDK
+                                        ${opentelemetry-sdk.version} (its release notes name the SDK) and set opentelemetry-instrumentation.sdk.version to match.</regexMessage>
+                                </requireProperty>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>io.opentelemetry:*</exclude>
+                                    </excludes>
+                                    <includes>
+                                        <include>io.opentelemetry:*:${opentelemetry-sdk.version}</include>
+                                        <include>io.opentelemetry:*:${opentelemetry-sdk.version}-alpha</include>
+                                    </includes>
+                                    <message>An io.opentelemetry artifact resolved off Spring Boot's SDK line ${opentelemetry-sdk.version} (stable
+                                        ${opentelemetry-sdk.version}, alpha ${opentelemetry-sdk.version}-alpha). Mixed lines fail at start with
+                                        NoSuchMethodError or a missing class. Fix the declaration that brings it
+                                        (mvn dependency:tree -Dincludes=io.opentelemetry).</message>
+                                </bannedDependencies>
+                                <bannedDependencies>
+                                    <excludes>
+                                        <exclude>io.opentelemetry.instrumentation:*</exclude>
+                                    </excludes>
+                                    <includes>
+                                        <include>io.opentelemetry.instrumentation:*:${opentelemetry-instrumentation.version}</include>
+                                        <include>io.opentelemetry.instrumentation:*:${opentelemetry-instrumentation.version}-alpha</include>
+                                    </includes>
+                                    <message>An io.opentelemetry.instrumentation artifact resolved off the open parent's instrumentation line
+                                        ${opentelemetry-instrumentation.version} (stable ${opentelemetry-instrumentation.version}, alpha
+                                        ${opentelemetry-instrumentation.version}-alpha).</message>
+                                </bannedDependencies>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- No test JVM starts Ryuk: Testcontainers' reaper runs as root, privileged, with the container engine's socket
+                 read-write. Testcontainers reads this switch from the process environment only, so every module's surefire
+                 sets it. The two system properties tell iron-open-guards where the repository and the local Maven
+                 repository are; a guard that gets neither fails rather than judge nothing. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <environmentVariables>
+                        <TESTCONTAINERS_RYUK_DISABLED>true</TESTCONTAINERS_RYUK_DISABLED>
+                    </environmentVariables>
+                    <systemPropertyVariables>
+                        <iron.open.repository.root>${maven.multiModuleProjectDirectory}</iron.open.repository.root>
+                        <iron.open.local.repository>${settings.localRepository}</iron.open.local.repository>
+                        <iron.open.local.repository.tail>${maven.repo.local.tail}</iron.open.local.repository.tail>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+            <!-- A -sources jar beside every artifact, so a consumer and a reviewer read what was built. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-source-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>attach-sources</id>
+                        <goals>
+                            <goal>jar-no-fork</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!-- THE GUARDS KIT IN EVERY MODULE WITH CODE. A module with src/main/java runs iron-open-guards' guards over its own
+             repository, with nothing written in its pom: the test-jar is a test dependency and surefire scans it for tests.
+             The kit itself has no src/main/java (its guards are its tests), so it never depends on itself. -->
+        <profile>
+            <id>iron-open-guards</id>
+            <activation>
+                <file>
+                    <exists>${basedir}/src/main/java</exists>
+                </file>
+            </activation>
+            <dependencies>
+                <dependency>
+                    <groupId>de.dappit</groupId>
+                    <artifactId>iron-open-guards</artifactId>
+                    <version>${iron-open.version}</version>
+                    <type>test-jar</type>
+                    <scope>test</scope>
+                </dependency>
+            </dependencies>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-surefire-plugin</artifactId>
+                        <configuration>
+                            <dependenciesToScan>
+                                <dependency>de.dappit:iron-open-guards:test-jar:tests</dependency>
+                            </dependenciesToScan>
+                        </configuration>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+        <!-- THE LIST OF PARTS (Regulation (EU) 2024/2847, Annex I Part II no. 1: a software bill of materials in a common,
+             machine-readable format that covers at least the top-level dependencies). Every shipped service makes one from
+             this declaration and carries it in its jar at META-INF/sbom/application.cdx.json, where Spring Boot's actuator
+             endpoint `sbom` reads it (that endpoint stays unexposed). A module with src/main/resources/application.yml is a
+             service. The goal runs at prepare-package: compile, runtime and provided scope, never test. Not in it: the base
+             image and its operating system's packages. cyclonedx-maven-plugin needs the network, so Maven skips it under -o
+             with a warning and makes no list; the image build is online and stops when the jar has none. -->
+        <profile>
+            <id>list-of-parts</id>
+            <activation>
+                <file>
+                    <exists>${basedir}/src/main/resources/application.yml</exists>
+                </file>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.cyclonedx</groupId>
+                        <artifactId>cyclonedx-maven-plugin</artifactId>
+                        <configuration>
+                            <schemaVersion>1.6</schemaVersion>
+                            <projectType>application</projectType>
+                            <outputFormat>json</outputFormat>
+                            <outputName>application.cdx</outputName>
+                            <outputDirectory>${project.build.outputDirectory}/META-INF/sbom</outputDirectory>
+                            <includeCompileScope>true</includeCompileScope>
+                            <includeRuntimeScope>true</includeRuntimeScope>
+                            <includeProvidedScope>true</includeProvidedScope>
+                            <includeTestScope>false</includeTestScope>
+                        </configuration>
+                        <executions>
+                            <!-- Spring Boot's parent binds the aggregator goal makeAggregateBom under this id; the list wanted
+                                 here is one module's own tree, so that execution is off and makeBom runs. -->
+                            <execution>
+                                <id>default</id>
+                                <phase>none</phase>
+                            </execution>
+                            <execution>
+                                <id>list-of-parts</id>
+                                <phase>prepare-package</phase>
+                                <goals>
+                                    <goal>makeBom</goal>
+                                </goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
+</project>

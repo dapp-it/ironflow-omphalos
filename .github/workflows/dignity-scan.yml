@@ -1,0 +1,168 @@
+# SPDX-License-Identifier: Apache-2.0
+# Human dignity stands first in every open Iron-Flow repository, and nothing turns it off: the one
+# reusable workflow every repository calls for it, by commit sha, never by a branch or a tag:
+#
+#   jobs:
+#     dignity:
+#       name: dignity
+#       uses: dapp-it/ironflow-omphalos/.github/workflows/dignity-scan.yml@<40-character commit sha>
+#
+# The default branch's ruleset requires its check, dignity / scan. Its step is Iron-Flow's scripts/security/dignity_scan.py, byte
+# for byte: Iron-Flow's split_scanners.py stage writes it in and its repo_kit.py check proves it equal, so no repository holds a
+# copy and a fix lands in Iron-Flow. Over the caller's checkout: no settings file names a switch for human dignity, no main source
+# reads one from the environment, no main source spells two of the protected facts as a list; a checkout without a file is never
+# green. Python runs isolated (-I). No container engine, no secret, no cache, no upload; the token is read-only. The checkout pin
+# is the one maven-verify.yml uses.
+name: dignity-scan
+
+on:
+  workflow_call: {}
+
+permissions:
+  contents: read
+
+# The GitHub action below is a JavaScript action of the v4 line; this runs it on Node 24.
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: 'true'
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  scan:
+    name: scan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Human dignity stands first
+        run: |
+          python3 -I - . <<'PY'
+          """The dignity scan: human dignity stands first in a repository that has no Java, and nothing turns it off.
+
+          Iron-Flow's HumanDignityStandsFirstInvariantTest, and iron-open-guards' HumanDignityGuardTest in every repository built on the open
+          parent, read a repository's settings for a switch and its Java for a second list of the protected facts. A repository without Maven
+          (npm, Python, a compose distribution, resources) never runs either, so the repository kit runs this scan over every staged repository
+          in `repo_kit.py check` and `ready`: one scan, here, and no copy of it in a repository. It is never weaker than Iron-Flow's guard:
+            - no settings file names a switch: Iron-Flow's file names and its pattern, verbatim (MAIN_SETTINGS, A_SWITCH), and beside them the
+              settings of npm, Python, compose, a container image, a pom and a workflow; a quoted key (JSON, TOML) and an XML element too;
+            - no main source reads a switch from the environment, a system property or a Spring property;
+            - no main source spells two of the protected facts as a list: Java under src/main/java as Iron-Flow reads it, and TypeScript,
+              JavaScript and Python outside the tests, in any quotes.
+            python3 scripts/security/dignity_scan.py ROOT...   exit 1 with one line per fault, each starting with the file it is about; a ROOT
+                                                               without a file is a fault too, so a run that read nothing is never green
+          In a repository's own CI the scan is the step of omphalos's dignity-scan.yml, byte for byte: split_scanners.py stage writes it in,
+          the kit proves it equal, and every repository calls that workflow by an omphalos commit instead of holding a copy.
+          """
+          import os
+          import re
+          import sys
+
+          ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+          # Never content: build output, another tool's copies, the version control store (the walk of iron-open-guards' Repository.java).
+          NEVER = {'target', 'node_modules', '.git'}
+          WORDS = '(human.?dignity|protected.?facts|needs?.?a.?law)'
+          # Iron-Flow's guard (HumanDignityStandsFirstInvariantTest, line 25): a key, then : or =.
+          A_SWITCH = re.compile('(?i)' + WORDS + r'[\w.\-]*\s*[:=]')
+          # The key quoted, as JSON and TOML write it, which A_SWITCH passes by.
+          A_QUOTED_KEY = re.compile('(?i)["\'`]' + WORDS + r'[\w.\-]*["\'`]\s*[:=]')
+          # A property element, as a pom or another XML settings file holds it (iron-open-guards' A_SWITCH_ELEMENT).
+          A_SWITCH_ELEMENT = re.compile(r'(?i)<\s*' + WORDS + r'[\w.\-]*\s*>')
+          # A switch read in code: iron-open-guards' A_SWITCH_READ for Java, and the environment as Node, Deno, Bun, Vite and Python read it.
+          A_SWITCH_READ = re.compile(r'(?i)(getenv|getProperty|@Value|@ConditionalOnProperty|process\.env|import\.meta\.env|Deno\.env|Bun\.env|\benviron\b)'
+                                     r'[^;\n]*' + WORDS)
+          # Iron-Flow's guard's settings files (HumanDignityStandsFirstInvariantTest, line 80), by file name, verbatim.
+          MAIN_SETTINGS = re.compile(r'(application.*|bootstrap.*|docker-compose.*|values.*)\.(ya?ml|properties)|\.env.*|AppSettings.*\.java')
+          # And beside them, by file name: a pom, compose, Portainer's stack.env, a container image, npm and its tools' config, Python's.
+          MORE_SETTINGS = re.compile(r'pom\.xml|(?:.*[.-])?compose(?:[.-].*)?\.ya?ml|.+\.env|\.flaskenv|(?:.+\.)?Dockerfile(?:\..+)?|Containerfile(?:\..+)?'
+                                     r'|package\.json|\.npmrc|.*\.config\.(?:js|mjs|cjs|ts|mts|cts|json)|pyproject\.toml|setup\.cfg|.+\.ini'
+                                     r'|(?:settings|config).*\.py')
+          # And by path: Maven's config (iron-open-guards' MVN_CONFIG) and the workflows, whose env reaches every test they run.
+          SETTINGS_PATHS = re.compile(r'\.mvn/(?:maven|jvm)\.config|\.github/workflows/[^/]+\.ya?ml')
+          SOURCES = ('.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.py')
+          TEST_FOLDERS = {'test', 'tests', '__tests__'}
+          TEST_FILE = re.compile(r'.*\.(?:test|spec)\.[^.]+|test_.*\.py|.*_test\.py|conftest\.py')
+          # Iron-Flow's guard reads the two facts it names, each in double quotes, in one Java source (:61); the scan takes any quotes.
+          FACTS = [re.compile(r'["\'`]sexual identity["\'`]'), re.compile(r'["\'`]disability["\'`]')]
+          SWITCH = 'names a switch for human dignity; it is not up for configuration (Art. 1 and 79 (3) GG)'
+          READ = 'reads a switch for human dignity from the configuration; nothing turns it off'
+          LIST = 'spells the protected facts as a list; the one list is the file rights/protected-facts.txt'
+
+
+          def walk(root):
+              """The files under root, relative to it, never entering build output, another tool's copies or the version control store."""
+              found = []
+              for at, dirs, names in os.walk(root):
+                  dirs[:] = [one for one in dirs if one not in NEVER]
+                  found += [os.path.relpath(os.path.join(at, name), root).replace(os.sep, '/') for name in names]
+              return sorted(found)
+
+
+          def is_settings(rel):
+              name = os.path.basename(rel)
+              return bool(MAIN_SETTINGS.fullmatch(name) or MORE_SETTINGS.fullmatch(name) or SETTINGS_PATHS.fullmatch(rel))
+
+
+          def is_main_source(rel):
+              """A source the product runs: Java under src/main/java, as Iron-Flow's guard reads it; any other code outside the tests."""
+              if rel.endswith('.java'):
+                  return '/src/main/java/' in f'/{rel}'
+              return rel.endswith(SOURCES) and not TEST_FOLDERS & set(rel.split('/')[:-1]) and not TEST_FILE.fullmatch(os.path.basename(rel))
+
+
+          def read_settings(root, held=None):
+              """The settings files the scan reads under root: a repository whose settings it does not see would pass while judging nothing."""
+              return [rel for rel in (walk(root) if held is None else held) if is_settings(rel)]
+
+
+          def file_faults(rel, text):
+              out = []
+              if is_settings(rel) and (A_SWITCH.search(text) or A_QUOTED_KEY.search(text) or A_SWITCH_ELEMENT.search(text)):
+                  out.append(f'{rel}: {SWITCH}')
+              if is_main_source(rel):
+                  if A_SWITCH_READ.search(text):
+                      out.append(f'{rel}: {READ}')
+                  if all(fact.search(text) for fact in FACTS):
+                      out.append(f'{rel}: {LIST}')
+              return out
+
+
+          def faults(root, held=None):
+              """Every fault under root, one line each; held is the list of its files when the caller has walked them already (the kit)."""
+              out = []
+              for rel in walk(root) if held is None else held:
+                  if not (is_settings(rel) or is_main_source(rel)):
+                      continue
+                  try:
+                      with open(os.path.join(root, rel), encoding='utf-8') as file:
+                          text = file.read()
+                  except UnicodeDecodeError:
+                      out.append(f'{rel}: is not UTF-8 text, so the dignity scan cannot read it')
+                      continue
+                  out += file_faults(rel, text)
+              return out
+
+
+          def main(argv):
+              if not argv:
+                  sys.exit(__doc__)
+              found, said = [], []
+              for root in argv:
+                  name, held = os.path.basename(os.path.abspath(root)), walk(root)
+                  if not held:
+                      found.append(f'{name}: holds no file, so the dignity scan judged nothing')
+                      continue
+                  found += [f'{name}/{fault}' for fault in faults(root, held)]
+                  said.append(f'{name}: human dignity stands first; {len(read_settings(root, held))} settings files read')
+              print('\n'.join(found or said))
+              return 1 if found else 0
+
+
+          if __name__ == '__main__':
+              sys.exit(main(sys.argv[1:]))
+          PY
