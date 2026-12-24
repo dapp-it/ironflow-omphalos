@@ -149,7 +149,8 @@ jobs:
                   known = here
               asks = []
               if "iron-open.version" in properties(pom):
-                  asks.append((ET.fromstring(f"<by><groupId>{GROUP}</groupId><artifactId>{GUARDS}</artifactId><version>${{iron-open.version}}</version></by>"), GUARDS))
+                  asked_by_property = "$" + "{iron-open.version}"  # in two parts: GitHub reads a dollar and two braces as its own expression
+                  asks.append((ET.fromstring(f"<by><groupId>{GROUP}</groupId><artifactId>{GUARDS}</artifactId><version>{asked_by_property}</version></by>"), GUARDS))
               for parent in named(pom, "parent"):
                   here["project.parent.version"] = said(parent, "version")
                   asks.append((parent, PARENT))
