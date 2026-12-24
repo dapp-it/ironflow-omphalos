@@ -43,6 +43,15 @@
 
     <dependencyManagement>
         <dependencies>
+            <!-- Before the DGS platform: that names reactor-core and reactor-test 3.8.0 (GHSA-5jp2-w3vg-5w3x, GHSA-p9xf-3946-vr35), and
+                 the first BOM that names a library decides. The number lives in the open parent. -->
+            <dependency>
+                <groupId>io.projectreactor</groupId>
+                <artifactId>reactor-bom</artifactId>
+                <version>${reactor-bom.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
             <dependency>
                 <groupId>com.netflix.graphql.dgs</groupId>
                 <artifactId>graphql-dgs-platform-dependencies</artifactId>
@@ -60,9 +69,9 @@
                 <artifactId>flatten-maven-plugin</artifactId>
                 <configuration>
                     <flattenMode>bom</flattenMode>
-                    <!-- No parent in the installed pom, and the import as written. The properties stay, resolved: the import
-                         names ${netflix-dgs.version}, a property of the parent, and the installed pom has no parent to read it
-                         from. A consumer's import reads no property of it but that one. -->
+                    <!-- No parent in the installed pom, and the import as written. The properties stay, resolved: the imports
+                         name ${netflix-dgs.version} and ${reactor-bom.version}, properties of the parent, and the
+                         installed pom has no parent to read them from. A consumer's import reads no property of it but those two. -->
                     <pomElements>
                         <properties>resolve</properties>
                         <dependencyManagement>keep</dependencyManagement>

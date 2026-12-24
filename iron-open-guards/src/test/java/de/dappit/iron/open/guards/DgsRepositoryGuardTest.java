@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (c) Iron-Flow contributors
+// Copyright (c) Dapp-IT Solutions GmbH in der Gründung
 
 package de.dappit.iron.open.guards;
 
@@ -286,5 +286,16 @@ class DgsRepositoryGuardTest {
         Files.writeString(other.resolve(FILTER), "com.netflix\n");
         assertThat(judge(other)).hasSize(2).anySatisfy(f -> assertThat(f).contains("does not admit " + DGS_GROUP))
                 .anySatisfy(f -> assertThat(f).contains("admits com.netflix too"));
+    }
+
+    @Test
+    void aRepositoryElsewhereIsNoDeclarationAndOneWithoutAUrlIsReadByItsId() throws IOException {
+        String deploys = "<distributionManagement><repository><id>" + ID + "</id><url>" + URL + "</url></repository></distributionManagement>";
+        assertThat(judge(consumer(deploys + repository(RELEASES_FAIL + SNAPSHOTS_OFF)))).as("where a build deploys to is not where it reads from").isEmpty();
+        assertThat(judge(consumer(deploys))).singleElement().asString().startsWith("pom.xml: declares no repository " + ID);
+        String other = "<repositories><repository><id>somebody</id></repository>";
+        assertThat(judge(consumer(repository(RELEASES_FAIL + SNAPSHOTS_OFF).replace("<repositories>", other)))).as("no url and another id: not Netflix's").isEmpty();
+        assertThat(judge(consumer(repository(RELEASES_FAIL + SNAPSHOTS_OFF).replace("<url>" + URL + "</url>", "")))).singleElement().asString()
+                .contains(ID + " points at null; it points at " + URL);
     }
 }

@@ -27,6 +27,11 @@ KEY, TOKEN, VALUE, WORD = "AK" + "IA" + "QWERTYUIOPASDFGH", "gh" + "p_" + "A" * 
 D = base64.urlsafe_b64encode(hashlib.sha256(b"planted key").digest()).rstrip(b"=").decode()
 # An Ed25519 private key in base64 PKCS#8, as Java's PrivateKey.getEncoded() gives it: its 32 key bytes are drawn anew each run.
 P8 = base64.b64encode(bytes.fromhex("302e020100300506032b657004220420") + os.urandom(32)).decode()
+# The bodies of a PEM "RSA PRIVATE KEY" (PKCS#1) and "EC PRIVATE KEY" (SEC1) without their lines, and a key in hex DER. The heads
+# stand here in pieces shorter than the scan reads; the key bytes are drawn anew each run.
+P1 = base64.b64encode(bytes.fromhex("308204a4" "020100" "02820101" "00") + os.urandom(1190)).decode()
+EC = base64.b64encode(bytes.fromhex("3077" "020101" "0420") + os.urandom(32) + bytes.fromhex("a00a0608" "2a8648ce" "3d030107") + os.urandom(70)).decode()
+HEX = (bytes.fromhex("302e0201" "00300506" "032b6570" "04220420") + os.urandom(32)).hex()
 
 
 def zipped(data, name="inside.txt"):
@@ -51,6 +56,9 @@ PLANTED = {
     # a constant whose value stands on the line after its name
     "KeyTest.java": (f'    private static final String TEST_PRIVATE_KEY_PKCS8 =\n            \"{P8}\";\n'.encode(),
                      "private key (PKCS#8 in base64): KeyTest.java:2"),
+    "rsa.txt": (f"{P1}\n".encode(), "private key (PKCS#1 in base64): rsa.txt:1"),
+    "ec.yaml": (f"signing:\n  key: {EC}\n".encode(), "private key (SEC1 in base64): ec.yaml:2"),
+    "HexKey.java": (f'    static final byte[] KEY = HexFormat.of().parseHex("{HEX}");\n'.encode(), "private key (DER in hex): HexKey.java:1"),
     "store.p12": (b"x", "store.p12"),
     "value.bin": (b"\0\n" + VALUE.encode() + b"\n", "1 secret value(s)"),
     "word.txt": (f"a {WORD} in a line\n".encode(), "word.txt:1 (commit"),
@@ -94,11 +102,12 @@ def main(script):
         git("commit", "-q", "-m", f"planted\n\n{KEY} {WORD}")
         git("rm", "-q", *PLANTED)      # gone again: only who reads every commit sees them
         git("commit", "-q", "-m", "gone")
+        git("replace", "HEAD~1", "clean")      # git shows another commit here than a push sends: every plant is behind it
 
         def scan(rng):
             env = {k: v for k, v in os.environ.items() if not k.startswith("WQ_")}
-            env.update(WQ_SCAN_PLANTED="1", WQ_SCAN_REPO=repo, WQ_SCAN_RANGE=rng, WQ_SCAN_SECRETS=secrets, WQ_PRIVATE_WORDS=words)
-            return subprocess.run(["bash", os.path.abspath(script)], capture_output=True, text=True, errors="replace", env=env, cwd=t)
+            env.update(WQ_SCAN_REPO=repo, WQ_SCAN_RANGE=rng, WQ_SCAN_SECRETS=secrets, WQ_PRIVATE_WORDS=words)
+            return subprocess.run(["bash", os.path.abspath(script), "--planted"], capture_output=True, text=True, errors="replace", env=env, cwd=t)
 
         dirty, clean = scan("clean..HEAD"), scan("start..clean")
     missed = [says for says in (*(says for _, says in PLANTED.values()), *ALSO) if says not in dirty.stdout]

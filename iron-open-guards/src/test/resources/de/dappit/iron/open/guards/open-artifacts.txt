@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+# The artifacts of the group de.dappit that an open repository may name in a pom and resolve: one on a line, each released by an open repository.
+# Every other artifact of that group is refused, so a new library comes on this list before another one builds on it.
+iron-common-container-testkit
+iron-common-document-shapes
+iron-common-domain
+iron-common-dto
+iron-common-jdbc-reactive
+iron-common-logging
+iron-open-bom
+iron-open-dgs-bom
+iron-open-guards
+iron-open-parent
+iron-test-vectors

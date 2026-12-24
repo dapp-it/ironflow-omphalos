@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (c) Iron-Flow contributors
+// Copyright (c) Dapp-IT Solutions GmbH in der Gründung
 
 package de.dappit.iron.open.guards;
 
@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.w3c.dom.Element;
@@ -21,7 +22,7 @@ import org.w3c.dom.Element;
  * <p>The open parent carries no DGS import, no BUSL licence property and no module of the enterprise edition; it declares
  * no repository, publishes Apache-2.0 and the release version once. The installed BOMs carry no parent, so importing one
  * brings its list and nothing of the parent's: iron-open-bom lists Iron-Flow artifacts only, iron-open-dgs-bom the DGS
- * platform only.
+ * platform only, behind Spring Boot's own Reactor, which that platform would lower.
  */
 class OmphalosOpenParentTest {
 
@@ -86,11 +87,41 @@ class OmphalosOpenParentTest {
         assertThat(Poms.child(bom, "properties")).as("iron-open-bom as installed carries properties").isNull();
         assertThat(managed(bom)).as("what iron-open-bom manages").isNotEmpty().allMatch(gav -> gav.startsWith("de.dappit:"));
         assertThat(managed(dgs)).as("what iron-open-dgs-bom manages")
-                .containsExactly(OpenPomGuardTest.DGS_GROUP + ":" + OpenPomGuardTest.DGS_PLATFORM + ":import");
+                .containsExactly("io.projectreactor:reactor-bom:import", OpenPomGuardTest.DGS_GROUP + ":" + OpenPomGuardTest.DGS_PLATFORM + ":import");
         assertThat(Poms.text(Poms.child(dgs, "properties"), "netflix-dgs.version")).as("the version the import reads")
                 .isEqualTo(Poms.text(Poms.child(parentPom(), "properties"), "netflix-dgs.version"));
         assertThat(Poms.text(Poms.child(bom, "developers"), "developer")).as("no inherited developer")
                 .doesNotContain("Spring");
+    }
+
+    /** An installed pom is read on other machines: a path of the machine that built it is of no use there and says whose it was. */
+    @Test
+    void noInstalledPomNamesAHomeFolderOrAnotherPlaceOfTheMachineThatBuiltIt() throws IOException {
+        Path root = Repository.root();
+        List<Path> installed = new ArrayList<>(List.of(root.resolve(".flattened-pom.xml")));
+        for (Element module : Poms.children(Poms.child(parentPom(), "modules"), "module")) {
+            installed.add(root.resolve(module.getTextContent().trim()).resolve(".flattened-pom.xml"));
+        }
+        assertThat(installed).as("the parent and every module").hasSize(MODULES.size() + 1);
+        List<String> found = new ArrayList<>();
+        for (Path pom : installed) {
+            assertThat(pom).as("a pom as Maven installs it: build the repository (mvn verify at its root)").isRegularFile();
+            machinePlaces(Files.readString(pom), root).forEach(line -> found.add(root.relativize(pom) + ":" + line));
+        }
+        assertThat(found).as("lines of an installed pom that name a place of this machine").isEmpty();
+    }
+
+    @Test
+    void aPlaceOfTheMachinePlantedInAnInstalledPomIsSeenByItsLineAndAnUnresolvedPropertyIsNone() {
+        Path root = Repository.root();
+        String slash = "/"; // the paths are put together here, because no file of this repository names a home folder either
+        for (String place : List.of(slash + "home/somebody/.cache/x", slash + "Users/somebody/x", slash + "root/.cache/x", "C:\\Users\\somebody\\x",
+                "file://" + slash + "home/somebody/x", System.getProperty("user.home") + "/x", root.resolve("x").toString())) {
+            assertThat(machinePlaces("<a>\n<b>" + place + "</b>\n</a>", root)).as(place).containsExactly(2);
+        }
+        for (String other : List.of("${user.home}/.cache/x", "https://example.org/home/page", "https://example.org/Users/x")) {
+            assertThat(machinePlaces("<b>" + other + "</b>", root)).as(other).isEmpty();
+        }
     }
 
     @TempDir
@@ -120,6 +151,21 @@ class OmphalosOpenParentTest {
     }
 
     // ---- reading --------------------------------------------------------------------------------------------------------
+
+    private static final Pattern HOME = Pattern.compile("(?<![\\w.~}-])/(?:home|Users|root)/|\\b[A-Za-z]:[\\\\/]Users[\\\\/]");
+
+    /** The numbers of the lines that name a home folder of any system, this machine's own, or the folder of this checkout. */
+    private static List<Integer> machinePlaces(String pom, Path root) {
+        List<String> lines = pom.lines().toList();
+        List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (HOME.matcher(line).find() || line.contains(System.getProperty("user.home")) || line.contains(root.toString())) {
+                out.add(i + 1);
+            }
+        }
+        return out;
+    }
 
     /** The pom Maven installs for a module of this repository (flatten writes it next to the module's pom). */
     private static Element installed(Path root, String module) throws IOException {

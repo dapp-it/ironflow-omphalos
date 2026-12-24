@@ -12,6 +12,13 @@
 # a run with a failed test, a run whose reports this run did not write, and a run in which a guard of iron-open-guards
 # did not run in every module with code: every guard its test-jar ships, read from that jar, and HumanDignityGuardTest
 # always (rule 1).
+#
+# The caller's parent, de.dappit:iron-open-parent, and the guards, iron-open-guards, come from no registry: this workflow builds them
+# from omphalos's source at its own commit, the one the caller's `uses:` line names, so there is no second number to move. GitHub gives
+# a called workflow that commit as job.workflow_sha (github.workflow_sha is the caller's). A caller that asks for another version than
+# that commit builds is red with a sentence that names both. The token of a run reads the caller's own repository and public ones: a
+# caller outside omphalos is green only while omphalos is public. omphalos itself, calling this file as its own, builds what it checked
+# out and nothing else.
 # JDK 25 and the Maven the open parent requires; no container engine, no secret, no cache, no upload. The token is
 # read-only and a caller cannot widen it here. The action pins are the ones Iron-Flow's own workflows use
 # (.github/workflows/build-and-test.yml:39 and :50 there); nothing was downloaded to write this file.
@@ -55,6 +62,29 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      # Nothing of omphalos is read by a branch: an empty ref would be its default branch, so a value that is no commit is red here.
+      - name: The commit this workflow is from
+        if: ${{ job.workflow_repository != github.repository }}
+        env:
+          OMPHALOS: ${{ job.workflow_repository }}
+          OMPHALOS_COMMIT: ${{ job.workflow_sha }}
+        run: |
+          if ! [[ "${OMPHALOS}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "${OMPHALOS_COMMIT}" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "GitHub did not say which commit of which repository this workflow is from (job.workflow_repository '${OMPHALOS}', job.workflow_sha '${OMPHALOS_COMMIT}'), so the open parent has no source"
+            exit 1
+          fi
+          if [ -e omphalos-at-its-commit ] || [ -L omphalos-at-its-commit ]; then
+            echo "this repository holds omphalos-at-its-commit, the place the open parent's source is checked out to: rename it"
+            exit 1
+          fi
+          echo "the open parent and the guards are built from ${OMPHALOS} at ${OMPHALOS_COMMIT}; when the next step cannot find that repository, it is not public"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: ${{ job.workflow_repository != github.repository }}
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: omphalos-at-its-commit
+          persist-credentials: false
       - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
@@ -69,6 +99,79 @@ jobs:
           echo "${MAVEN_SHA512}  ${RUNNER_TEMP}/${archive}" | sha512sum --check --strict
           tar --extract --gzip --file "${RUNNER_TEMP}/${archive}" --directory "${RUNNER_TEMP}"
           echo "${RUNNER_TEMP}/apache-maven-${MAVEN_VERSION}/bin" >> "${GITHUB_PATH}"
+      # The source leaves the checkout before anything is built, so no guard and no count of this run reads it as the caller's. Its own
+      # tests are compiled and not run (-DskipTests, never maven.test.skip: iron-open-guards is a test-jar): omphalos's own run of this
+      # workflow judges omphalos, and the guards run below, over the caller.
+      - name: The open parent and the guards, built from that commit
+        if: ${{ job.workflow_repository != github.repository }}
+        env:
+          OMPHALOS_COMMIT: ${{ job.workflow_sha }}
+        run: |
+          set -euo pipefail
+          source="${RUNNER_TEMP}/ironflow-omphalos"
+          mv -T -- omphalos-at-its-commit "${source}"
+          held="$(git -C "${source}" rev-parse --verify HEAD)"
+          if [ "${held}" != "${OMPHALOS_COMMIT}" ]; then
+            echo "the checkout of omphalos holds ${held}, and this workflow is from ${OMPHALOS_COMMIT}"
+            exit 1
+          fi
+          OMPHALOS_SOURCE="${source}" python3 -I - <<'PY'
+          import os, re, sys
+          import xml.etree.ElementTree as ET
+          GROUP, PARENT, GUARDS = "de.dappit", "iron-open-parent", "iron-open-guards"
+          def named(element, name):
+              return [one for one in element if one.tag.rsplit("}", 1)[-1] == name]
+          def said(element, name):
+              return next(((one.text or "").strip() for one in named(element, name)), "")
+          def filled(value, known):
+              for _ in range(9):
+                  value = re.sub(r"\$\{([^}]+)\}", lambda one: known.get(one[1], one[0]), value)
+              return value
+          def properties(pom):
+              return {one.tag.rsplit("}", 1)[-1]: (one.text or "").strip() for group in named(pom, "properties") for one in group}
+          root = ET.parse(os.path.join(os.environ["OMPHALOS_SOURCE"], "pom.xml")).getroot()
+          built = filled(said(root, "version"), properties(root))
+          if (said(root, "groupId"), said(root, "artifactId")) != (GROUP, PARENT) or not built or "$" in built:
+              sys.exit(f"omphalos at {os.environ['OMPHALOS_COMMIT']} builds no {GROUP}:{PARENT} with a version")
+          # Every pom of the caller's build: the root and the modules it names. The open parent's profile reads the guards by its property
+          # iron-open.version, which is its own version unless a pom here writes another.
+          asked, faults, known, seen, waiting = 0, [], {"iron-open.version": built}, set(), ["pom.xml"]
+          while waiting:
+              at = os.path.normpath(waiting.pop(0))
+              if at in seen:
+                  continue
+              seen.add(at)
+              if not os.path.isfile(at):
+                  sys.exit(f"{at}: is missing, so nothing says which open parent this repository builds on")
+              pom = ET.parse(at).getroot()
+              here = {**known, **properties(pom)}
+              if at == "pom.xml":
+                  known = here
+              asks = []
+              if "iron-open.version" in properties(pom):
+                  asks.append((ET.fromstring(f"<by><groupId>{GROUP}</groupId><artifactId>{GUARDS}</artifactId><version>${{iron-open.version}}</version></by>"), GUARDS))
+              for parent in named(pom, "parent"):
+                  here["project.parent.version"] = said(parent, "version")
+                  asks.append((parent, PARENT))
+              asks += [(one, GUARDS) for one in pom.iter() if one.tag.rsplit("}", 1)[-1] == "dependency"]
+              for one, artifact in asks:
+                  if (said(one, "groupId"), said(one, "artifactId")) != (GROUP, artifact) or not said(one, "version"):
+                      continue
+                  asked, version = asked + 1, filled(said(one, "version"), here)
+                  if version != built:
+                      faults.append(f"{at}: asks for {GROUP}:{artifact} {version}, and omphalos at {os.environ['OMPHALOS_COMMIT']}, the commit this"
+                                    f" repository's workflow names, builds {built}: name a commit that builds {version}, or ask for {built}")
+              for module in (one for one in pom.iter() if one.tag.rsplit("}", 1)[-1] == "module"):
+                  inner = os.path.join(os.path.dirname(at), (module.text or "").strip())
+                  waiting.append(os.path.join(inner, "pom.xml") if os.path.isdir(inner) else inner)
+          if not asked:
+              faults.append(f"no pom of this repository names {GROUP}:{PARENT} or {GROUP}:{GUARDS} with a version, so no guard would run")
+          if faults:
+              sys.exit("\n".join(faults))
+          print(f"this repository asks for {GROUP}:{PARENT} {built}, the version omphalos builds at {os.environ['OMPHALOS_COMMIT']}")
+          PY
+          cd -- "${source}"
+          mvn --batch-mode --no-transfer-progress install -DskipTests
       - name: The tests
         run: |
           touch "${RUNNER_TEMP}/tests-started"

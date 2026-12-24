@@ -51,7 +51,8 @@ jobs:
           in `repo_kit.py check` and `ready`: one scan, here, and no copy of it in a repository. It is never weaker than Iron-Flow's guard:
             - no settings file names a switch: Iron-Flow's file names and its pattern, verbatim (MAIN_SETTINGS, A_SWITCH), and beside them the
               settings of npm, Python, compose, a container image, a pom and a workflow; a quoted key (JSON, TOML) and an XML element too;
-            - no main source reads a switch from the environment, a system property or a Spring property;
+            - no main source reads a switch from the environment, a system property or a Spring property, by its name or by a constant of the
+              same file, on one line or over several (what a Java class is bound to, the two Java guards read);
             - no main source spells two of the protected facts as a list: Java under src/main/java as Iron-Flow reads it, and TypeScript,
               JavaScript and Python outside the tests, in any quotes.
             python3 scripts/security/dignity_scan.py ROOT...   exit 1 with one line per fault, each starting with the file it is about; a ROOT
@@ -67,21 +68,31 @@ jobs:
           # Never content: build output, another tool's copies, the version control store (the walk of iron-open-guards' Repository.java).
           NEVER = {'target', 'node_modules', '.git'}
           WORDS = '(human.?dignity|protected.?facts|needs?.?a.?law)'
-          # Iron-Flow's guard (HumanDignityStandsFirstInvariantTest, line 25): a key, then : or =.
+          # Iron-Flow's guard (its DignityReading.java, A_SWITCH): a key, then : or =.
           A_SWITCH = re.compile('(?i)' + WORDS + r'[\w.\-]*\s*[:=]')
           # The key quoted, as JSON and TOML write it, which A_SWITCH passes by.
-          A_QUOTED_KEY = re.compile('(?i)["\'`]' + WORDS + r'[\w.\-]*["\'`]\s*[:=]')
+          A_QUOTED_KEY = re.compile(r'(?i)["\'`][\w.\-\[\]]*' + WORDS + r'[\w.\-\[\]]*["\'`]\s*[:=]')
+          # One key over two levels, which Spring binds as one, and a placeholder: DignityReading reads both in the Java guards.
+          A_SPLIT_KEY = re.compile(r'(?i)\b(human["\'`]?\s*:[\s{]*["\'`]?dignity|protected["\'`]?\s*:[\s{]*["\'`]?facts)[\w.\-]*["\'`]?\s*:')
+          A_PLACEHOLDER = re.compile(r'(?i)[$#]\{[^}"\n]*' + WORDS)
           # A property element, as a pom or another XML settings file holds it (iron-open-guards' A_SWITCH_ELEMENT).
-          A_SWITCH_ELEMENT = re.compile(r'(?i)<\s*' + WORDS + r'[\w.\-]*\s*>')
-          # A switch read in code: iron-open-guards' A_SWITCH_READ for Java, and the environment as Node, Deno, Bun, Vite and Python read it.
-          A_SWITCH_READ = re.compile(r'(?i)(getenv|getProperty|@Value|@ConditionalOnProperty|process\.env|import\.meta\.env|Deno\.env|Bun\.env|\benviron\b)'
-                                     r'[^;\n]*' + WORDS)
-          # Iron-Flow's guard's settings files (HumanDignityStandsFirstInvariantTest, line 80), by file name, verbatim.
+          A_SWITCH_ELEMENT = re.compile(r'(?i)<\s*[\w.\-]*' + WORDS + r'[\w.\-]*\s*>')
+          # A switch read in code: iron-open-guards' reads for Java, and the environment as Node, Deno, Bun, Vite and Python read it. A read goes
+          # on over the end of a line that ends, or whose next begins, in the middle of it; the two never fit at once, so no text makes it slow.
+          READER = (r'(?:getenv|getProperty|getRequiredProperty|@Value|@ConfigurationProperties|@Conditional\w*|@Profile|process\.env|import\.meta\.env|Deno\.env|Bun\.env'
+                    r'|\benviron\b)')
+          OVER_LINES = r'(?:[^;\n]|(?<=[(\[+?.])\n|(?<![(\[+?.])\n(?=\s*[.?+\[]))*?'
+          A_SWITCH_READ = re.compile('(?i)' + READER + OVER_LINES + WORDS)
+          # The names of the environment taken out of it by their own names: const { HUMAN_DIGNITY } = process.env.
+          A_SWITCH_TAKEN = re.compile(r'(?i)\{[^{}]*' + WORDS + r'[^{}]*\}\s*=\s*' + READER)
+          # A name that stands for the switch's: const K = 'HUMAN_DIGNITY'; process.env[K].
+          A_NAMED_SWITCH = re.compile(r'(?i)\b([A-Za-z_]\w*)\s*(?::\s*[\w.]+\s*)?=\s*["\'`][\w.\-]*' + WORDS + r'[\w.\-]*["\'`]')
+          # Iron-Flow's guard's settings files (its DignityReading.java, SETTINGS), by file name, verbatim.
           MAIN_SETTINGS = re.compile(r'(application.*|bootstrap.*|docker-compose.*|values.*)\.(ya?ml|properties)|\.env.*|AppSettings.*\.java')
           # And beside them, by file name: a pom, compose, Portainer's stack.env, a container image, npm and its tools' config, Python's.
           MORE_SETTINGS = re.compile(r'pom\.xml|(?:.*[.-])?compose(?:[.-].*)?\.ya?ml|.+\.env|\.flaskenv|(?:.+\.)?Dockerfile(?:\..+)?|Containerfile(?:\..+)?'
                                      r'|package\.json|\.npmrc|.*\.config\.(?:js|mjs|cjs|ts|mts|cts|json)|pyproject\.toml|setup\.cfg|.+\.ini'
-                                     r'|(?:settings|config).*\.py')
+                                     r'|(?:settings|config).*\.py|(?:application|bootstrap|values).*\.json')
           # And by path: Maven's config (iron-open-guards' MVN_CONFIG) and the workflows, whose env reaches every test they run.
           SETTINGS_PATHS = re.compile(r'\.mvn/(?:maven|jvm)\.config|\.github/workflows/[^/]+\.ya?ml')
           SOURCES = ('.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.py')
@@ -120,12 +131,22 @@ jobs:
               return [rel for rel in (walk(root) if held is None else held) if is_settings(rel)]
 
 
+          def reads_a_switch(rel, text):
+              """Whether the source reads a switch, by its name, by a name that stands for it, or, in Java, by a placeholder."""
+              text = re.sub(r'[ \t\r]+\n', '\n', text)
+              if A_SWITCH_READ.search(text) or A_SWITCH_TAKEN.search(text) or rel.endswith('.java') and A_PLACEHOLDER.search(text):
+                  return True
+              names = {found.group(1) for found in A_NAMED_SWITCH.finditer(text)}
+              return any(re.search(READER + OVER_LINES + r'(?<![\w$.\'"`-])' + re.escape(name) + r'(?![\w$\'"`-])', text) for name in names)
+
+
           def file_faults(rel, text):
               out = []
-              if is_settings(rel) and (A_SWITCH.search(text) or A_QUOTED_KEY.search(text) or A_SWITCH_ELEMENT.search(text)):
+              if is_settings(rel) and (any(one.search(text) for one in (A_SWITCH, A_QUOTED_KEY, A_SPLIT_KEY, A_SWITCH_ELEMENT))
+                                       or not rel.endswith(SOURCES) and A_PLACEHOLDER.search(text)):
                   out.append(f'{rel}: {SWITCH}')
               if is_main_source(rel):
-                  if A_SWITCH_READ.search(text):
+                  if reads_a_switch(rel, text):
                       out.append(f'{rel}: {READ}')
                   if all(fact.search(text) for fact in FACTS):
                       out.append(f'{rel}: {LIST}')

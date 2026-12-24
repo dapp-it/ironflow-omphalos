@@ -26,4 +26,5 @@ library's maintainers; tell us as well if an Iron-Flow repository is affected.
 
 ## Supported versions
 
-Only the latest release receives security fixes. There is no release yet.
+Only the latest release receives security fixes. A version is released when its signed tag `v<version>` is in this
+repository.

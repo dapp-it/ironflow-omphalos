@@ -17,12 +17,13 @@ Omphalos is the navel stone of Delphi, from which every road was measured.
 - **`iron-open-bom`:** the tested set of versions every open Iron-Flow repository builds against.
 - **`iron-open-dgs-bom`:** the GraphQL (DGS) platform import, only for the repositories that serve GraphQL.
 - **`iron-open-guards`:** a test-jar of build guards that every repository runs through the parent: licence
-  direction, licence headers, the file registry, human dignity first with nothing that turns it off, a DGS user's
+  direction, no artifact of ours but the open ones on its list, licence headers, no Java package outside `de.dappit`, the file registry, human dignity first with nothing that turns it off, a DGS user's
   Netflix repository failing closed and filtered to DGS
   alone, no test that reads outside its own module, a test that cannot find its
   input fails instead of passing, English only, pinned versions, no service that depends on another service.
 - **The reusable workflows** in `.github/workflows/`: `maven-verify.yml` (the tests, with a floor on the number of
-  tests that ran), `dignity-scan.yml` (human dignity's scan) and `codeql-analysis.yml` (GitHub's CodeQL). Other
+  tests that ran; for another repository it first builds the parent and the guards from the commit that repository names,
+  so no registry is asked for them), `dignity-scan.yml` (human dignity's scan) and `codeql-analysis.yml` (GitHub's CodeQL). Other
   repositories call them by commit sha; this repository calls the first two as its own on every push and pull request.
 
 ## What it is not
@@ -50,8 +51,8 @@ action a workflow uses is pinned to one commit, and the workflow token can only 
 whose job uploads CodeQL's results when a repository calls it. This repository's own CodeQL comes in when code
 scanning is available to it.
 
-The repository stays private until its tests are green and it has been reviewed. Releases follow semantic versioning;
-the first release is planned as 2.1.0.
+Releases follow semantic versioning. A version is released when its signed tag `v<version>` is in this repository.
+[CHANGELOG.md](CHANGELOG.md) says what each one brings.
 
 ## Licence
 

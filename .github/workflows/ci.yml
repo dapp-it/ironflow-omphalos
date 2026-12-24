@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 # The tests of this repository, through its own reusable workflow (maven-verify.yml), and human dignity's scan,
 # through its own dignity-scan.yml (rule 1). The ruleset requires both checks on the default
-# branch. The floor, 47, is the count of a run of this repository's own build at the cut
-# (mvn verify over the staged files, 47 tests in 7 surefire reports, none skipped); it may only rise.
+# branch. The floor, 92, is the count of a run of this repository's own build at the cut
+# (mvn verify over the staged files, 92 tests in 9 surefire reports, none skipped); it may only rise.
 name: tests
 
 on:
@@ -26,4 +26,4 @@ jobs:
     name: tests
     uses: ./.github/workflows/maven-verify.yml
     with:
-      minimum-tests: 47
+      minimum-tests: 92

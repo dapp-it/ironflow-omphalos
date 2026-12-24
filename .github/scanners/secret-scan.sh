@@ -19,7 +19,7 @@
 # Run it ALONE, read the result, and only then push.
 #
 # Four checks over everything a push publishes: the added lines of every commit and of the range's net diff (files git calls binary
-# and what merges wrote included), the commit messages, the names of the files, and the parts of packed files (range_lines.py, beside
+# and what merges wrote included), the commit messages and the other headers of a commit but who made it, the names of the files, and the parts of packed files (range_lines.py, beside
 # this file, reads them all):
 #   1. secret-looking paths: secrets/, .env, keys, keystores, and the word "credentials" in a file's basename unless the file is source;
 #   2. secret-looking patterns: token families, private keys, and assignments to a NAME holding token|secret|password|passwd|api_key|
@@ -31,6 +31,7 @@
 #
 # THE CHECKER IS CHECKED FIRST: before each scan planted.py, beside this file, lets this very script read a throwaway repository with one
 # planted mistake of every kind, and one without any. If it does not tell them apart it has no say: SCAN REFUSED.
+# No variable leaves that test out; planted.py's own runs do, with --planted, and they never print SCAN CLEAN.
 #
 # A private JWK (a JSON object with a "kty" or "crv" member and a "d" member of 40+ base64url characters, a pretty-printed one and an
 # escaped one inside a JSON or YAML string too) is found by its CONTENT, whatever the file is called or whatever is around it. The one
@@ -38,9 +39,18 @@
 # range), and a hit is excused only when the file is named there AND holds the key whose public thumbprint (RFC 7638) is named for it: no
 # pattern, one file at a time. A repository without that list excuses nothing. A range that changes the list says so.
 # A private key in base64 PKCS#8 (what Java's PrivateKey.getEncoded() gives) is found by its CONTENT too, in any file, test code included,
-# with no excuse.
+# with no excuse, and so are the bodies of PKCS#1 (RSA, DSA) and SEC1 (EC) keys without their PEM lines and any of the three in hex DER.
+# Not seen, decided: a bare private scalar (in hex or base64 it looks like a digest), a key cut into pieces under 40 characters, hex with
+# separators.
 set -euo pipefail
 
+# Every git below reads each commit as it was made, as a push sends it: range_lines.py, as_made.
+export GIT_NO_REPLACE_OBJECTS=1 GIT_GRAFT_FILE=/dev/null GIT_SHALLOW_FILE=/dev/null
+export GIT_CONFIG_PARAMETERS="${GIT_CONFIG_PARAMETERS:+$GIT_CONFIG_PARAMETERS }'core.commitgraph'='false' 'i18n.logoutputencoding'='UTF-8' 'log.showsignature'='false' 'advice.graftfiledeprecated'='false'"
+# The runs planted.py makes of this scan, and nobody else, leave its own test out: a word of the call, never of the environment, which a
+# shell hands on to every scan it starts.
+PLANTED=""
+if [[ "${1:-}" == --planted ]]; then PLANTED=1; shift; fi
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # range_lines.py, the reader of the range, lies beside this script
 REPO="${WQ_SCAN_REPO:-$(git rev-parse --show-toplevel 2>/dev/null || true)}"
 [[ -n "$REPO" && -d "$REPO" ]] || { echo "secret-scan: not inside a git checkout; set WQ_SCAN_REPO" >&2; exit 2; }
@@ -54,7 +64,7 @@ CI="${WQ_SCAN_CI:-}"
 if [[ -n "${WQ_SCAN_RANGE:-}" ]]; then R=$WQ_SCAN_RANGE; else git fetch -q origin "$BRANCH"; R="origin/$BRANCH..HEAD"; fi
 # A range git cannot resolve would otherwise scan an empty diff and print SCAN CLEAN.
 git rev-list --count "$R" >/dev/null || { echo "secret-scan: git cannot resolve the range '$R'" >&2; exit 2; }
-if [[ -z "${WQ_SCAN_PLANTED:-}" ]]; then
+if [[ -z "$PLANTED" ]]; then
   python3 -I "$HERE/planted.py" "${BASH_SOURCE[0]}" || { echo; echo "SCAN REFUSED: the scan does not pass its own test on this machine; do not push"; exit 2; }
 fi
 echo "repo $(pwd)"
@@ -107,7 +117,7 @@ HERE="$HERE" RANGE="$R" BY_COMMIT="${WQ_SCAN_BY_COMMIT:-}" READ="${WQ_SCAN_READ:
 import base64, collections, hashlib, itertools, json, os, re, subprocess, sys
 
 sys.path.insert(0, os.environ["HERE"])
-from range_lines import added_by_source, messages, packed
+from range_lines import added_by_source, messages, packed, printable
 
 # A literal shape, wherever it sits. (label, regex)
 LITERAL_RULES = [
@@ -156,7 +166,7 @@ TEST_PATH = re.compile(r"(^|/)(tests?|__tests__|fixtures?|testdata|test-data)/|(
 # together, so a pretty-printed key (one member a line) is found as well as a one-line key.
 JWK_PRIVATE_MEMBER = re.compile(r'\\*"d\\*"\s*:\s*\\*"([A-Za-z0-9_-]{40,})')
 JWK_KEY_MEMBER = re.compile(r'\\*"(?:kty|crv)\\*"\s*:')
-DEV_KEY_LIST = "iron-enterprise/iron-auth/src/main/resources/com/dappit/iron/production/published-dev-keys.json"
+DEV_KEY_LIST = "iron-enterprise/iron-auth/src/main/resources/de/dappit/iron/production/published-dev-keys.json"
 _THUMBPRINT_MEMBERS = {"EC": ("crv", "kty", "x", "y"), "OKP": ("crv", "kty", "x"), "RSA": ("e", "kty", "n")}
 
 
@@ -207,8 +217,7 @@ def private_jwk_hits(path, added, development_keys):
 # -outform DER` give) by its CONTENT, wherever it sits (test code too) and whatever it is called. Every place where a run of 40+ base64 characters (either
 # alphabet) can begin a DER SEQUENCE ('M', then A-P) is decoded and read as the head of a PrivateKeyInfo: a SEQUENCE, the version
 # INTEGER 0 or 1, the algorithm's SEQUENCE holding its OID, then the key's OCTET STRING. A public key (no version), a certificate, a
-# signature or a hash never begins that way. Not seen: a key
-# cut into pieces shorter than 40 characters, a key in hex, and the bodies of PKCS#1 and SEC1 keys without their PEM lines.
+# signature or a hash never begins that way. The bodies of PKCS#1 and SEC1 keys and the hex forms: the next block, with what stays unseen.
 DER_SEQUENCE_START = re.compile(r"(?=(M[A-P][A-Za-z0-9+/_-]{38,126}))")
 
 
@@ -235,12 +244,61 @@ def private_key_info(der):
     return algorithm is not None and der[j:j + 1] == b"\x06" and der[j + algorithm:j + algorithm + 1] == b"\x04"
 
 
+# The same keys without their PKCS#8 wrapping, and any of the three in hex. A PKCS#1 RSAPrivateKey (RFC 8017, the body of a
+# PEM "RSA PRIVATE KEY"; OpenSSL's DSA key begins the same way) is a SEQUENCE, the version INTEGER 0 or 1, then the modulus (or the
+# prime p): an INTEGER of 64 bytes or more. A SEC1 ECPrivateKey (RFC 5915, the body of an "EC PRIVATE KEY") is a SEQUENCE, the version
+# INTEGER 1, then the private scalar: an OCTET STRING of 14 to 72 bytes (secp112r1 up to sect571). Both are read wherever the PKCS#8
+# head is; a public key, a certificate and a signature begin with neither (an RSAPublicKey's first INTEGER is its modulus, a
+# signature's is r). All three heads are read in hex too, wherever a run of 40 or more hex digits (either case) begins with 30, a DER
+# SEQUENCE. Not seen, decided: a private scalar on its own, in hex or in base64 (32 bytes of a key and the 32 bytes of a SHA-256 look
+# the same, so no rule on content tells them apart, and the published ISO/IEC 18013-5 Annex D example stands beside a digest); a key cut
+# into pieces shorter than 40 characters (a split is its writer's choice, and who splits a key on purpose gets past every reader of
+# content: what stops that is that a test makes its key in its run); hex with separators.
+HEX_DER_START = re.compile(r"(?=(30[0-9A-Fa-f]{38,254}))")
+
+
+def rsa_private_key(der):
+    """SEQUENCE { INTEGER 0 or 1, INTEGER of 64+ bytes ... }: the head of a PKCS#1 RSAPrivateKey (and of OpenSSL's DSA key)."""
+    if der[:1] != b"\x30":
+        return False
+    outer, i = der_length(der, 1)
+    if outer is None or der[i:i + 3] not in (b"\x02\x01\x00", b"\x02\x01\x01") or der[i + 3:i + 4] != b"\x02":
+        return False
+    modulus, _ = der_length(der, i + 4)
+    return modulus is not None and modulus >= 64
+
+
+def ec_private_key(der):
+    """SEQUENCE { INTEGER 1, OCTET STRING of 14 to 72 bytes ... }: the head of a SEC1 ECPrivateKey."""
+    if der[:1] != b"\x30":
+        return False
+    outer, i = der_length(der, 1)
+    if outer is None or der[i:i + 4] != b"\x02\x01\x01\x04":
+        return False
+    scalar, _ = der_length(der, i + 4)
+    return scalar is not None and 14 <= scalar <= 72
+
+
+def any_private_key(der):
+    return private_key_info(der) or rsa_private_key(der) or ec_private_key(der)
+
+
+def from_base64(run):
+    run = run.replace("-", "+").replace("_", "/")
+    return base64.b64decode(run[:len(run) // 4 * 4])
+
+
+def from_hex(run):
+    return bytes.fromhex(run[:len(run) // 2 * 2])
+
+
+def der_in(text, start, decode, head):
+    """Whether a run that `start` finds in `text`, decoded, begins with `head`."""
+    return any(head(decode(m.group(1))) for m in start.finditer(text))
+
+
 def pkcs8_private_key_in(text):
-    for m in DER_SEQUENCE_START.finditer(text):
-        run = m.group(1).replace("-", "+").replace("_", "/")
-        if private_key_info(base64.b64decode(run[:len(run) // 4 * 4])):
-            return True
-    return False
+    return der_in(text, DER_SEQUENCE_START, from_base64, private_key_info)
 
 
 def skip_quote(line, i):
@@ -313,6 +371,12 @@ def line_hits(text, path):
             yield label
     if pkcs8_private_key_in(text):
         yield "private key (PKCS#8 in base64)"
+    if der_in(text, DER_SEQUENCE_START, from_base64, rsa_private_key):
+        yield "private key (PKCS#1 in base64)"
+    if der_in(text, DER_SEQUENCE_START, from_base64, ec_private_key):
+        yield "private key (SEC1 in base64)"
+    if der_in(text, HEX_DER_START, from_hex, any_private_key):
+        yield "private key (DER in hex)"
     yield from assignment_hits(text, path)
 
 
@@ -355,17 +419,17 @@ def main():
     print(len(found))
     for (path, blob), why in sorted(closed.items()):
         if blob in read:
-            print(f"   read by a person (WQ_SCAN_READ names blob {blob}): {path} ({why})")
+            print(f"   read by a person (WQ_SCAN_READ names blob {blob}): {printable(path)} ({why})")
         else:
-            print(f"   NOT LOOKED INTO, read it yourself: {path} ({why}); once read, name its blob {blob} in WQ_SCAN_READ")
+            print(f"   NOT LOOKED INTO, read it yourself: {printable(path)} ({why}); once read, name its blob {blob} in WQ_SCAN_READ")
     for blob in sorted(read - {b for _, b in closed}):
         print(f"   WQ_SCAN_READ names {blob}: no packed file of this range that the scan could not read has it")
     for label, path, lineno, commit in sorted(found.values(), key=lambda t: (t[1], t[2]))[:50]:
-        print(f"   {label}: {path}:{lineno}" + (f" (commit {commit[:12]})" if commit else " (net diff of the range)"))
+        print(f"   {label}: {printable(path)}:{lineno}" + (f" (commit {commit[:12]})" if commit else " (net diff of the range)"))
     if len(found) > 50:
         print(f"   ... and {len(found) - 50} more")
     for path in sorted(excused):
-        print(f"   published development key (named in the list, thumbprint matches; not a hit): {path}")
+        print(f"   published development key (named in the list, thumbprint matches; not a hit): {printable(path)}")
     changed = subprocess.run(["git", "diff", "--name-only", rng, "--", DEV_KEY_LIST], capture_output=True, text=True)
     if changed.stdout.strip():
         print(f"   NOTE the range changes the list of published development keys ({DEV_KEY_LIST}): judge each entry by hand")
@@ -491,7 +555,7 @@ HERE="$HERE" RANGE="$R" LIST="${WQ_PRIVATE_WORDS:-}" python3 -I - <<'EOF' || wor
 import itertools, os, pathlib, re, subprocess, sys
 
 sys.path.insert(0, os.environ["HERE"])
-from range_lines import added, messages, names, packed
+from range_lines import added, messages, names, packed, printable
 
 named = os.environ["LIST"]
 lst = pathlib.Path(named)
@@ -517,7 +581,7 @@ def main():   # no message names the list's place: an output can land in a log, 
         print("SCAN REFUSED: the private-words list WQ_PRIVATE_WORDS names is there and holds nothing; a check over no words proves nothing.")
         return 2
     rx = re.compile("|".join(re.escape(w) for w in sorted(set(words), key=len, reverse=True)), re.I)
-    mask = lambda text: rx.sub("***", text)
+    mask = lambda text: printable(rx.sub("***", text))
     at = lambda commit: f"commit {commit[:12]}" if commit else "net diff of the range"
     found = [f"{at(c)}: a private word in the commit message" for c, text in messages(rng) if rx.search(text)]
     seen = set()   # the net diff repeats what the commits carry: one place, one line
@@ -548,7 +612,7 @@ fi
 if (( words_rc == 2 )); then echo; echo "SCAN REFUSED — the private-words check did not run; do not push"; exit 2; fi
 (( words_rc == 0 )) || status=1
 # A planted run never says the two words a push waits for.
-if [[ -n "${WQ_SCAN_PLANTED:-}" ]]; then echo "PLANTED RUN: $status"; exit $status; fi
+if [[ -n "$PLANTED" ]]; then echo "PLANTED RUN: $status"; exit $status; fi
 if [[ -n "$CI" ]]; then echo; [[ $status == 0 ]] && echo "CI SCAN PASSED" || echo "CI SCAN FOUND SOMETHING"; exit $status; fi
 echo; [[ $status == 0 ]] && echo "SCAN CLEAN" || echo "SCAN FOUND SOMETHING — do not push"
 exit $status

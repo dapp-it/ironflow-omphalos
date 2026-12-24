@@ -5,7 +5,8 @@ r"""What a range of commits would publish, read once and the same way for every 
                  it is what the merge itself wrote (`--diff-merges=remerge`: the difference to the merge git would have made alone).
   names(rng)  -> (commit or None, path) for every file the range adds or changes: a picture and an empty file have no added line
                  one could read, so their names are never read off a "+++" line.
-  messages(rng) -> (commit, text).
+  messages(rng) -> (commit, text), and a second time as its bytes stand when the commit names an encoding of its own or holds a NUL byte,
+                 where git stops reading; then what else its object says: a signed tag that was merged, a signature, any other header.
   packed(rng) -> (commit, path of the file, name of the part, line number, text) for what lies inside a packed file, and
                  (commit, path, None, 0, why) for a packed file nobody can look into here. A file is packed by its first bytes,
                  whatever it is called; a packed part is opened in turn ("outer!inner" names it), DEEPEST layers down.
@@ -16,6 +17,14 @@ r"""What a range of commits would publish, read once and the same way for every 
    start, of a UTF-16 text and of a file an attribute names "-diff". A line with NUL bytes is read
    a second time without them, which is how a UTF-16 text becomes readable.
  - core.quotepath=off, or a name with an umlaut arrives as "\303\274" and matches nothing.
+   Git writes a name with a quote, a backslash or a control character in quotes all the same (header_path), and the prefixes a/ and b/
+   are asked for: a clone's settings may name others, or none.
+ - as_made: git shows here what this machine puts in the place of a commit, a tree or a file (git replace), or of its parents (a graft,
+   a shallow file); a push sends each as it was made. A commit-graph file is this machine's own word for the parents too. Every git here,
+   and every git of the scans, runs in the environment as_made gives. A clone that is shallow in truth lacks what lies behind the cut,
+   so a range that needs it cannot be read, and the check is refused.
+ - i18n.logOutputEncoding=UTF-8 (as_made too), or git log writes in the encoding the clone's settings name: a word with an umlaut in a message is
+   other bytes then, and in UTF-16 not even the lines between two commits are read.
 
   python3 -I range_lines.py names <range>      every name once (secret-scan.sh, the suspicious paths)
 """
@@ -23,6 +32,7 @@ import bz2
 import gzip
 import io
 import lzma
+import os
 import re
 import struct
 import subprocess
@@ -31,16 +41,52 @@ import tarfile
 import zipfile
 import zlib
 
-COMMON = ["-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--text"]
+# secret-scan.sh and the two hooks say the same. The settings, in git's own writing: no commit-graph, git log in UTF-8, no word of a
+# signature check in its lines, and not git's six lines of advice about grafts for each call that is told to read none.
+AS_MADE = {"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": os.devnull, "GIT_SHALLOW_FILE": os.devnull}
+SETTINGS = "'core.commitgraph'='false' 'i18n.logoutputencoding'='UTF-8' 'log.showsignature'='false' 'advice.graftfiledeprecated'='false'"
+GIT = ["git", "-c", "core.quotepath=off"]
+COMMON = ["-p", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--text", "--src-prefix=a/", "--dst-prefix=b/"]
 EACH = ["--diff-merges=remerge", "--root", "--format=@@COMMIT@@ %H"]
 HUNK = re.compile(rb"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
 
+def as_made(env=None, shallow=False):
+    """The environment of a git that reads each object as it was made, as a push sends it. shallow: a clone that is shallow in truth is
+    read as far as it goes, for a caller that asks how far that is."""
+    env = {**(os.environ if env is None else env), **AS_MADE}
+    if shallow:
+        del env["GIT_SHALLOW_FILE"]
+    said = env.get("GIT_CONFIG_PARAMETERS", "")
+    if not said.endswith(SETTINGS):      # the last word counts
+        env["GIT_CONFIG_PARAMETERS"] = f"{said} {SETTINGS}".strip()
+    return env
+
+
+def printable(path):
+    """A path as one line of a report: a line break in a name would begin a line of its own, which the scan never said."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode() for c in path)
+
+
 def git_lines(argv):
-    proc = subprocess.Popen(["git", "-c", "core.quotepath=off", *argv], stdout=subprocess.PIPE)
+    proc = subprocess.Popen([*GIT, *argv], stdout=subprocess.PIPE, env=as_made())
     yield from proc.stdout   # a binary pipe iterates by b"\n" only
     if proc.wait() != 0:
         raise RuntimeError(f"git {argv[0]} failed")
+
+
+QUOTED = re.compile(rb'\\([0-7]{3}|.)')
+ESCAPED = {b"a": b"\a", b"b": b"\b", b"t": b"\t", b"n": b"\n", b"v": b"\v", b"f": b"\f", b"r": b"\r"}
+
+
+def header_path(raw):
+    """The path a "+++ " line names, "" for /dev/null. Git ends the line of a name with a blank in it with a tab, and writes a name with
+    a quote, a backslash or a control character in quotes."""
+    raw = raw.removesuffix(b"\t")
+    if raw.startswith(b'"'):
+        raw = QUOTED.sub(lambda m: bytes([int(m[1], 8)]) if len(m[1]) == 3 else ESCAPED.get(m[1], m[1]), raw[1:-1])
+    path = raw.decode("utf-8", "replace")
+    return path[2:] if path.startswith("b/") else ""
 
 
 def added_lines(argv):
@@ -66,8 +112,7 @@ def added_lines(argv):
         elif raw.startswith(b"@@COMMIT@@ "):
             commit = raw[11:].decode("ascii", "replace")
         elif raw.startswith(b"+++ "):
-            path = raw[4:].decode("utf-8", "replace")
-            path = path[2:] if path.startswith("b/") else ""
+            path = header_path(raw[4:])
         else:
             h = HUNK.match(raw)
             if h:
@@ -88,7 +133,7 @@ def added(rng):
 
 
 def _records(argv):
-    out = subprocess.run(["git", *argv], stdout=subprocess.PIPE, check=True).stdout
+    out = subprocess.run([*GIT, *argv], stdout=subprocess.PIPE, check=True, env=as_made()).stdout
     return [r.decode("utf-8", "replace") for r in out.split(b"\0")]
 
 
@@ -116,11 +161,25 @@ def names(rng):
         yield commit, path
 
 
+OF_A_COMMIT = re.compile(rb"(?:tree|parent|author|committer|encoding) ")
+NOT_OF_A_TAG = re.compile(rb"(?<=^mergetag )object .*\n type .*(?=\n)|\n tagger .*")      # as the hook leaves them out of a tag it reads
+
+
 def messages(rng):
+    """Each message, turned into UTF-8 from the encoding its commit names. A clone with i18n.commitEncoding set names that encoding whatever
+    the message was written in, and the turned text is then the wrong one: so the bytes of such a commit are read as they stand too. The other
+    headers go out with the commit as well, and no git log shows them. Who made it is no message."""
     for rec in _records(["log", "-z", "--format=%H%x1f%B", rng]):
         commit, sep, text = rec.partition("\x1f")
         if sep:
             yield commit, text
+    for commit, whole in contents(raw.decode().strip() for raw in git_lines(["rev-list", rng, "--"])):
+        head, _, body = whole.partition(b"\n\n")
+        if b"\nencoding " in head or b"\0" in body:
+            yield commit, body.replace(b"\0", b"").decode("utf-8", "replace")
+        for header in re.split(rb"\n(?! )", head):      # a header goes on in the lines that begin with a blank
+            if not OF_A_COMMIT.match(header):
+                yield commit, NOT_OF_A_TAG.sub(b"", header).replace(b"\n ", b"\n").replace(b"\0", b"").decode("utf-8", "replace")
 
 
 # What a file is, told by its first bytes and never by its name. The kinds this opens with Python's own library come first; every
@@ -228,12 +287,12 @@ def where(name):
 
 
 def contents(blobs):
-    """(blob, its bytes) of every blob named, from one git cat-file."""
-    proc = subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    """(blob, its bytes) of every blob, or other object, named, from one git cat-file."""
+    proc = subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=as_made())
     for blob in blobs:
         proc.stdin.write(f"{blob}\n".encode())
         proc.stdin.flush()
-        size = int(proc.stdout.readline().split()[2])      # "<blob> blob <size>"; a missing blob has no size and stops the check
+        size = int(proc.stdout.readline().split()[2])      # "<blob> <type> <size>"; a missing one has no size and stops the check
         yield blob, proc.stdout.read(size)
         proc.stdout.read(1)
     proc.stdin.close()
@@ -269,5 +328,5 @@ def packed(rng):
 if __name__ == "__main__":
     if len(sys.argv) != 3 or sys.argv[1] != "names":
         raise SystemExit("usage: range_lines.py names <range>")
-    for one in sorted({path.replace("\n", " ") for _, path in names(sys.argv[2])}):
-        print(one)
+    for one in sorted({path for _, path in names(sys.argv[2])}):
+        print(printable(one))

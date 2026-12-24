@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (c) Iron-Flow contributors
+// Copyright (c) Dapp-IT Solutions GmbH in der Gründung
 
 package de.dappit.iron.open.guards;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 /** Planted repositories and Maven repositories, so that each guard proves every verdict it can give. */
 final class Planted {
@@ -17,7 +19,7 @@ final class Planted {
     }
 
     static String source(String spdx, String pkg, String type) {
-        return "// SPDX-License-Identifier: " + spdx + "\n// Copyright (c) Iron-Flow contributors\n\npackage " + pkg
+        return "// SPDX-License-Identifier: " + spdx + "\n// Copyright (c) Dapp-IT Solutions GmbH in der Gründung\n\npackage " + pkg
                 + ";\n\nclass " + type + " {\n}\n";
     }
 
@@ -63,6 +65,23 @@ final class Planted {
         return Files.writeString(pom, "<project><modelVersion>4.0.0</modelVersion>" + parentBlock + "<groupId>" + group
                 + "</groupId><artifactId>" + artifact + "</artifactId><version>" + version + "</version>"
                 + (licenceName == null ? "" : licences(licenceName)) + "</project>\n");
+    }
+
+    /** The installed jar of {@code group:artifact:version} with these (empty) entries, and its pom beside it. */
+    static Path jarOf(Path maven, String group, String artifact, String version, String... entries) throws IOException {
+        install(maven, group, artifact, version, APACHE_NAME, null);
+        return zip(jar(maven, group, artifact, version, null), entries);
+    }
+
+    static Path zip(Path file, String... entries) throws IOException {
+        Files.createDirectories(file.getParent());
+        try (ZipOutputStream out = new ZipOutputStream(Files.newOutputStream(file))) {
+            for (String entry : entries) {
+                out.putNextEntry(new ZipEntry(entry));
+                out.closeEntry();
+            }
+        }
+        return file;
     }
 
     /** An (empty) jar of {@code group:artifact:version} beside its pom, with an optional classifier. */

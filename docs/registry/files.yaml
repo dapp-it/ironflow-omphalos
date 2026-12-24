@@ -15,7 +15,7 @@ of_its_own: [zip, gz, tgz, tar, "7z", jar, bin, pdf, epub, doc, docx, xls, xlsx,
 
 families:
   - {id: poms, is: "the open parent and the poms of its modules: the two BOMs and the guards kit", in: ["pom.xml", "{iron-open-bom,iron-open-dgs-bom,iron-open-guards}/pom.xml"], kinds: [xml], by: a person or an agent, licence: Apache-2.0, answers: the maintainers}
-  - {id: guards kit, is: "the guards every open repository runs over itself, and this repository's own test of its parent and BOMs", in: ["iron-open-guards/src/test/**"], kinds: [java], by: a person or an agent, licence: Apache-2.0, answers: the maintainers}
+  - {id: guards kit, is: "the guards every open repository runs over itself, the list of the open artifacts they let pass, and this repository's own test of its parent and BOMs", in: ["iron-open-guards/src/test/**"], kinds: [java, txt], by: a person or an agent, licence: Apache-2.0, answers: the maintainers}
   - {id: build settings, is: "Maven's settings for this repository: strict checksums, and the filter that lets the DGS repository answer for DGS alone", in: [".mvn/**"], kinds: [config, txt], by: a person or an agent, licence: Apache-2.0, answers: the maintainers}
   - {id: workflows, is: "this repository's tests, scans and human dignity's scan, and the reusable workflows the open repositories call by commit (CodeQL's among them)", in: [".github/workflows/*"], kinds: [yml], by: a person or an agent, licence: Apache-2.0, answers: the maintainers}
   - {id: front page and policy, is: "what the repository is and is not, how to build it, how to report a vulnerability, and what each release brought", in: ["README.md", "SECURITY.md", "CHANGELOG.md"], kinds: [md], by: a person or an agent, licence: Apache-2.0, answers: the maintainers}

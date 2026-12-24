@@ -15,7 +15,7 @@
     <name>Iron-Flow :: Open Guards</name>
     <description>The guards every open-source Iron-Flow repository runs over itself: one licence, the licence direction of what it
         resolves, open poms only, human dignity first with nothing that turns it off, a DGS user's Netflix repository failing
-        closed and filtered to DGS alone, and every file in
+        closed and filtered to DGS alone, no Java package outside de.dappit, and every file in
         the file registry. A test-jar; the open parent wires it into every module
         with code.</description>
 

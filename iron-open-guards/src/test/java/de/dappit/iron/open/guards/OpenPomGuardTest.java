@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (c) Iron-Flow contributors
+// Copyright (c) Dapp-IT Solutions GmbH in der Gründung
 
 package de.dappit.iron.open.guards;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.w3c.dom.Element;
@@ -20,8 +24,10 @@ import org.w3c.dom.Element;
  *   <li>No BUSL licence property ({@code iron.licence.busl.*}) is defined or read: the BUSL text belongs to the enterprise
  *       edition's parent, not to an open one.</li>
  *   <li>No module of the enterprise edition: no {@code <module>} under {@code iron-enterprise}, and nothing of
- *       {@code com.dappit} (a parent, a dependency, a managed one, a plugin), the coordinates of the Iron-Flow main
- *       repository's own build, which holds that edition.</li>
+ *       {@code com.dappit}, the group the Iron-Flow main repository, which holds that edition, built under before.</li>
+ *   <li>An artifact of {@code de.dappit} only when it stands on the list of the open ones ({@link OpenArtifacts}), wherever the pom
+ *       names it: a parent, a dependency of any scope and type, a managed one, a plugin, a profile, a setting that writes its
+ *       coordinates in one line. A group is written out, never a property, so that a reader sees whose the artifact is.</li>
  *   <li>The DGS platform import stands in {@code iron-open-dgs-bom} alone. A pom names {@code com.netflix.graphql.dgs} or the
  *       Netflix candidates repository only when it is that BOM or imports it: everybody else neither needs DGS nor asks that
  *       repository for anything.</li>
@@ -35,7 +41,9 @@ class OpenPomGuardTest {
     static final String DGS_BOM = "iron-open-dgs-bom";
     static final String NETFLIX_HOST = "netflix.net";
     static final String BUSL_PROPERTY = "iron.licence.busl.";
-    static final String MAIN_GROUP = "com.dappit";
+
+    /** Coordinates of ours in one line, as a plugin's settings write them: {@code de.dappit:iron-open-guards:test-jar:tests}. */
+    private static final Pattern IN_ONE_LINE = Pattern.compile("(?<![\\w.-])((?:de|com)\\.dappit(?:\\.[\\w.-]+)?):([^\\s:]+)");
 
     @Test
     void everyPomOfTheRepositoryIsOpen() throws IOException {
@@ -49,6 +57,7 @@ class OpenPomGuardTest {
     /** Every rule above, over these poms; each fault names the pom and the element. */
     static List<String> faults(Path root, List<Path> poms) throws IOException {
         List<String> out = new ArrayList<>();
+        Set<String> open = OpenArtifacts.all();
         for (Path file : poms) {
             Poms.Pom pom = Poms.read(file);
             String rel = Repository.relative(root, file);
@@ -71,10 +80,28 @@ class OpenPomGuardTest {
                 }
             }
             for (Element group : Poms.descendants(project, "groupId")) {
+                Element holder = (Element) group.getParentNode();
                 String value = group.getTextContent().trim();
-                if (value.equals(MAIN_GROUP) || value.startsWith(MAIN_GROUP + ".")) {
-                    out.add(rel + ": " + Poms.where(group.getParentNode()) + " " + Poms.coordinates((Element) group.getParentNode())
-                            + " is of the Iron-Flow main repository's build");
+                String at = rel + ": " + Poms.where(holder) + " " + Poms.coordinates(holder);
+                if (value.contains("${")) {
+                    out.add(at + " names its group by a property; write the group out");
+                } else if (OpenArtifacts.ours(value) && (holder != project || OpenArtifacts.former(value))) { // its own name is no dependency
+                    String refusal = OpenArtifacts.refusal(value, Poms.text(holder, "artifactId"), open);
+                    if (refusal != null) {
+                        out.add(at + " " + refusal);
+                    }
+                }
+            }
+            for (Element one : Poms.descendants(project, "*")) {
+                if (!Poms.children(one, null).isEmpty()) {
+                    continue;
+                }
+                Matcher named = IN_ONE_LINE.matcher(one.getTextContent());
+                while (named.find()) {
+                    String refusal = OpenArtifacts.refusal(named.group(1), named.group(2), open);
+                    if (refusal != null) {
+                        out.add(rel + ": " + Poms.where(one) + " " + named.group() + " " + refusal);
+                    }
                 }
             }
             boolean dgsBom = DGS_BOM.equals(pom.artifactId());
@@ -163,6 +190,54 @@ class OpenPomGuardTest {
                 .contains("dependencies/dependency com.dappit:iron-auth is of the Iron-Flow main repository's build");
         assertThat(judge("lib", "<parent><groupId>com.dappit</groupId><artifactId>iron-flow-parent</artifactId>"
                 + "<version>2.0.0</version></parent>")).singleElement().asString().contains("parent com.dappit:iron-flow-parent");
+    }
+
+    private static final String INTERNAL = "<groupId>de.dappit</groupId><artifactId>iron-auth</artifactId>";
+
+    /** The group is the main repository's too, so its artifact is told by the list, wherever a pom names it. */
+    @Test
+    void anArtifactOfOursThatIsNotOnTheListOfTheOpenOnesFailsWhereverItStands() throws IOException {
+        for (String body : List.of(
+                "<parent>" + INTERNAL + "<version>2.1.0</version></parent>",
+                "<dependencies><dependency>" + INTERNAL + "</dependency></dependencies>",
+                "<dependencies><dependency>" + INTERNAL + "<scope>test</scope></dependency></dependencies>",
+                "<dependencies><dependency>" + INTERNAL + "<type>test-jar</type><scope>test</scope></dependency></dependencies>",
+                "<dependencyManagement><dependencies><dependency>" + INTERNAL + "</dependency></dependencies></dependencyManagement>",
+                "<build><plugins><plugin>" + INTERNAL + "</plugin></plugins></build>",
+                "<build><pluginManagement><plugins><plugin>" + INTERNAL + "</plugin></plugins></pluginManagement></build>",
+                "<build><extensions><extension>" + INTERNAL + "</extension></extensions></build>",
+                "<build><plugins><plugin><artifactId>p</artifactId><dependencies><dependency>" + INTERNAL
+                        + "</dependency></dependencies></plugin></plugins></build>",
+                "<profiles><profile><id>x</id><dependencies><dependency>" + INTERNAL + "</dependency></dependencies></profile></profiles>")) {
+            assertThat(judge("lib", body)).as(body).singleElement().asString()
+                    .contains("de.dappit:iron-auth is not on the list of the open artifacts");
+        }
+        assertThat(judge("lib", "<build><plugins><plugin><artifactId>p</artifactId><configuration><scan>"
+                + "de.dappit:iron-auth:test-jar:tests</scan></configuration></plugin></plugins></build>")).as("written in one line")
+                .singleElement().asString().contains("configuration/scan de.dappit:iron-auth is not on the list");
+        assertThat(judge("lib", "<dependencies><dependency><groupId>de.dappit.iron</groupId><artifactId>iron-common-dto</artifactId>"
+                + "</dependency></dependencies>")).as("a group below ours").hasSize(1);
+        assertThat(judge("lib", "<dependencies><dependency><groupId>${project.groupId}</groupId><artifactId>iron-auth</artifactId>"
+                + "</dependency></dependencies>")).as("a group nobody can read").singleElement().asString()
+                .contains("${project.groupId}:iron-auth names its group by a property");
+    }
+
+    @Test
+    void anOpenArtifactOfOursPassesAndARepositorysOwnNameIsNoDependency() throws IOException {
+        assertThat(judge("a-name-of-its-own", "<dependencies><dependency><groupId>de.dappit</groupId>"
+                + "<artifactId>iron-common-dto</artifactId><scope>test</scope></dependency></dependencies><build><plugins><plugin>"
+                + "<artifactId>p</artifactId><configuration><scan>de.dappit:iron-open-guards:test-jar:tests</scan></configuration>"
+                + "</plugin></plugins></build>")).isEmpty();
+    }
+
+    @Test
+    void aListThatIsMissingEmptyOrNotAListOfNamesFails() throws IOException {
+        assertThat(OpenArtifacts.all()).contains("iron-open-parent", "iron-common-dto").doesNotContain("iron-auth");
+        assertThat(OpenArtifacts.read("# words\n\n  iron-a \n")).containsExactly("iron-a");
+        assertThatThrownBy(() -> OpenArtifacts.read((java.io.InputStream) null)).isInstanceOf(IOException.class).hasMessageContaining("is not on the class path");
+        assertThatThrownBy(() -> OpenArtifacts.read("# iron-a\n")).isInstanceOf(IOException.class).hasMessageContaining("names no artifact");
+        assertThatThrownBy(() -> OpenArtifacts.read("iron-a\n*\n")).isInstanceOf(IOException.class).hasMessageContaining("'*' is no name of an artifact");
+        assertThatThrownBy(() -> OpenArtifacts.read("iron-a\niron-a\n")).isInstanceOf(IOException.class).hasMessageContaining("stands there twice");
     }
 
     @Test

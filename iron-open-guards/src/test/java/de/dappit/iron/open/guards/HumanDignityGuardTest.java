@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (c) Iron-Flow contributors
+// Copyright (c) Dapp-IT Solutions GmbH in der Gründung
 
 package de.dappit.iron.open.guards;
 
+import static de.dappit.iron.open.guards.DignityReading.FLOOR_DOORS;
+import static de.dappit.iron.open.guards.DignityReading.FLOOR_UNCONFIGURABLE;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
@@ -16,7 +18,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -31,11 +32,14 @@ import org.yaml.snakeyaml.error.YAMLException;
  * <ul>
  *   <li><b>No setting turns it off.</b> No application, bootstrap, compose or Helm values file, no {@code .env} file, no
  *       AppSettings class, no pom and no {@code .mvn} config names a switch for human dignity, the protected facts or the need
- *       for a law, and no main Java source reads one from the environment, a system property or a Spring property.</li>
+ *       for a law, and no main Java source reads one from the environment, a system property or a Spring property, over how
+ *       many lines and by whatever constant it does.</li>
+ *   <li><b>A door asks every time.</b> Its steps are looked for in the code, never in a comment or a text, and a question under a
+ *       condition is refused ({@link DignityReading}).</li>
  *   <li><b>One list of the protected facts.</b> No main Java source spells two of them as a list: the list is one file,
  *       {@code rights/protected-facts.txt} of the repository that owns it.</li>
  *   <li><b>The floor holds wherever its classes are</b>, declared or not: the checks of Iron-Flow's guard, line by line
- *       ({@link #FLOOR_DOORS}, {@link #FLOOR_UNCONFIGURABLE}, {@link #FLOOR_FACTS}, {@link #FLOOR_PROOF_READERS}). A main source
+ *       ({@link DignityReading#FLOOR_DOORS}, {@link DignityReading#FLOOR_UNCONFIGURABLE}, {@link #FLOOR_FACTS}, {@link #FLOOR_PROOF_READERS}). A main source
  *       of one of those names takes the floor's steps in order, reads no configuration where the floor says so, the facts
  *       file holds the four facts, and {@code RuleMapping.parseDecided}, the one read that does not ask again, is called by
  *       the floor's readers alone, as often as the floor says.</li>
@@ -50,32 +54,9 @@ import org.yaml.snakeyaml.error.YAMLException;
 class HumanDignityGuardTest {
 
     static final String DECLARATION = "docs/dignity.yaml";
-    static final String WORDS = "(human.?dignity|protected.?facts|needs?.?a.?law)";
-    /** The switch as Iron-Flow's guard reads it in a settings file: a key, then {@code :} or {@code =}. */
-    static final Pattern A_SWITCH = Pattern.compile("(?i)" + WORDS + "[\\w.\\-]*\\s*[:=]");
-    /** The switch as a pom would hold it: a property element. */
-    static final Pattern A_SWITCH_ELEMENT = Pattern.compile("(?i)<\\s*" + WORDS + "[\\w.\\-]*\\s*>");
-    /** The switch read in Java: from the environment, a system property or a Spring property. */
-    static final Pattern A_SWITCH_READ = Pattern.compile("(?i)(getenv|getProperty|@Value|@ConditionalOnProperty)[^;\\n]*" + WORDS);
-    static final Pattern SETTINGS = Pattern.compile(
-            "(application.*|bootstrap.*|docker-compose.*|values.*)\\.(ya?ml|properties)|\\.env.*|AppSettings.*\\.java|pom\\.xml");
-    static final List<String> MVN_CONFIG = List.of(".mvn/maven.config", ".mvn/jvm.config");
-    static final List<String> CONFIGURATION = List.of("System.getenv", "System.getProperty", "@Value");
     static final String PROOF_READ = "RuleMapping.parseDecided(";
     static final Set<String> KEYS = Set.of("version", "doors", "files", "unconfigurable", "proofReaders");
 
-    /** Iron-Flow's guard's doors, each a list of step lists that hold in order (its lines :29, :34-36, :69, :70). */
-    static final Map<String, List<List<String>>> FLOOR_DOORS = Map.of(
-            "GovernedDocumentStore", List.of(List.of("public String open(", "HumanDignity.requireRespected(", "hasher.sha256Hex(",
-                    "save(id, domain, documentModel, engine)")),
-            "PolicyLifecycleService", List.of(List.of("public PolicyProposal propose(", "requireDecidable(canonicalBody)", "ledger.propose(",
-                    "private static void requireDecidable(", "RuleMapping.parse(")),
-            "RuleMapping", List.of(List.of("public static RuleMapping parse(", "return read(body, true)", "if (mayStillDecide) {",
-                    "requireDignity(", "throw new InvalidRuleMappingException(")),
-            "ProtectedFacts", List.of(List.of("\"/rights/protected-facts.txt\"")),
-            "HumanDignity", List.of(List.of("PROTECTED = ProtectedFacts.ALL;"), List.of("HELPS = ProtectedFacts.HELPS;")));
-    /** The classes that decide about dignity and read no configuration (its lines :90-91). */
-    static final List<String> FLOOR_UNCONFIGURABLE = List.of("ProtectedFacts", "HumanDignity", "RuleMapping");
     /** The one list of the facts, beside ProtectedFacts, and the facts it holds (its lines :66-68). */
     static final String FACTS = "src/main/resources/rights/protected-facts.txt";
     static final List<String> FLOOR_FACTS = List.of("fact: sexual identity", "fact: disability", "fact: marriage or partnership",
@@ -93,8 +74,7 @@ class HumanDignityGuardTest {
 
     /** The files of the repository that could carry a setting: the ones Iron-Flow's guard reads, the poms and .mvn's config. */
     static List<Path> settings(Path root) throws IOException {
-        return Repository.files(root, file -> SETTINGS.matcher(file.getFileName().toString()).matches()
-                || MVN_CONFIG.contains(Repository.relative(root, file)));
+        return Repository.files(root, file -> DignityReading.isSettings(file.getFileName().toString(), Repository.relative(root, file)));
     }
 
     /** Every main Java source of the repository, by its class name. */
@@ -112,30 +92,30 @@ class HumanDignityGuardTest {
     static List<String> faults(Path root) throws IOException {
         List<String> out = new ArrayList<>();
         for (Path file : settings(root)) {
-            String text = Files.readString(file);
-            if (A_SWITCH.matcher(text).find() || file.getFileName().toString().equals("pom.xml") && A_SWITCH_ELEMENT.matcher(text).find()) {
+            if (DignityReading.namesASwitch(file.getFileName().toString(), Files.readString(file))) {
                 out.add(Repository.relative(root, file) + ": names a switch for human dignity; it is not up for configuration"
                         + " (Art. 1 and 79 (3) GG)");
             }
         }
         Map<String, List<Path>> java = mainJava(root);
         Map<String, Integer> proofReads = new TreeMap<>();
+        Map<String, String> sources = new TreeMap<>();
         for (List<Path> files : java.values()) {
             for (Path file : files) {
                 String text = Files.readString(file);
                 String rel = Repository.relative(root, file);
-                if (A_SWITCH_READ.matcher(text).find()) {
-                    out.add(rel + ": reads a switch for human dignity from the configuration; nothing turns it off");
-                }
+                sources.put(rel, text);
                 if (text.contains("\"sexual identity\"") && text.contains("\"disability\"")) {
                     out.add(rel + ": spells the protected facts as a list; the one list is the file rights/protected-facts.txt");
                 }
-                int calls = text.split(Pattern.quote(PROOF_READ), -1).length - 1;
+                int calls = DignityReading.proofReads(text);
                 if (calls > 0) {
                     proofReads.merge(file.getFileName().toString().replace(".java", ""), calls, Integer::sum);
                 }
             }
         }
+        DignityReading.switchReaders(sources).forEach(rel ->
+                out.add(rel + ": reads a switch for human dignity from the configuration; nothing turns it off"));
         Map<String, Object> declaration;
         try {
             declaration = declaration(root);
@@ -208,9 +188,9 @@ class HumanDignityGuardTest {
                 out.add(held(door, java));
             }
             for (List<String> sequence : text == null ? List.<List<String>>of() : sequences) {
-                String missing = dropped(sequence, text);
+                String missing = DignityReading.missing(door, sequence, text);
                 if (missing != null) {
-                    out.add(door + ": the door lacks the step " + missing + " after the ones before it");
+                    out.add(door + ": " + missing);
                 }
             }
         }
@@ -229,28 +209,22 @@ class HumanDignityGuardTest {
             if (text == null) {
                 out.add(held(type, java));
             }
-            for (String read : CONFIGURATION) {
-                if (text != null && text.contains(read)) {
-                    out.add(type + ": decides about human dignity and reads " + read + "; nothing configures it");
-                }
+            for (String read : text == null ? List.<String>of() : DignityReading.configuration(text)) {
+                out.add(type + ": decides about human dignity and reads " + read + "; nothing configures it");
             }
         }
         return out;
     }
 
-    /**
-     * The first of {@code steps} that {@code within} does not hold in order after the ones before it, or null when it holds
-     * them all. {@code within} is a source text, or the steps a declaration lists for the same door.
-     */
-    static String dropped(List<String> steps, Object within) {
+    /** The first of the floor's {@code steps} that the {@code declared} ones do not hold in order after the ones before it, or null. */
+    static String dropped(List<String> steps, List<String> declared) {
         int at = 0;
-        List<String> declared = within instanceof List<?> ? strings(within) : null;
         for (String step : steps) {
-            int found = declared == null ? String.valueOf(within).indexOf(step, at) : declared.subList(at, declared.size()).indexOf(step);
+            int found = declared.subList(at, declared.size()).indexOf(step);
             if (found < 0) {
                 return step;
             }
-            at = declared == null ? found + step.length() : at + found + 1;
+            at += found + 1;
         }
         return null;
     }
@@ -321,10 +295,10 @@ class HumanDignityGuardTest {
 
     private static final String FACT_LINES = "'fact: sexual identity', 'fact: disability', 'fact: marriage or partnership', 'fact: gender identity'";
     private static final String STORE = "class GovernedDocumentStore {\n  public String open(String body) {\n"
-            + "    HumanDignity.requireRespected(body);\n    String id = hasher.sha256Hex(body);\n    return save(id, domain, documentModel, engine);\n  }\n}\n";
+            + "    HumanDignity.requireRespected(body);\n    String id = hasher.sha256Hex(body);\n    return repository.save(recordOf(id, domain, documentModel, engine));\n  }\n}\n";
     private static final String DECLARED = "version: 1\n"
             + "doors:\n  GovernedDocumentStore: ['public String open(', 'HumanDignity.requireRespected(', 'hasher.sha256Hex(',"
-            + " 'save(id, domain, documentModel, engine)']\n  ProtectedFacts: ['\"/rights/protected-facts.txt\"']\n"
+            + " 'repository.save(recordOf(id, domain, documentModel, engine))']\n  ProtectedFacts: ['\"/rights/protected-facts.txt\"']\n"
             + "files: {src/main/resources/rights/protected-facts.txt: [" + FACT_LINES + "]}\n"
             + "unconfigurable: [ProtectedFacts]\nproofReaders: {CaseController: 2}\n";
     private static final String CASES = "class CaseController {\n  void a() { RuleMapping.parseDecided(x); }\n"
@@ -391,7 +365,7 @@ class HumanDignityGuardTest {
     void aDoorThatStopsAskingOrADeclarationThatNoLongerHoldsIsRed() throws IOException {
         assertThat(faults(owner("src/main/java/x/GovernedDocumentStore.java", STORE.replace("    HumanDignity.requireRespected(body);\n", "")
                 + "// HumanDignity.requireRespected( in a comment after the save\n"))).singleElement().asString()
-                .isEqualTo("GovernedDocumentStore: the door lacks the step hasher.sha256Hex( after the ones before it");
+                .isEqualTo("GovernedDocumentStore: the door lacks the step HumanDignity.requireRespected( after the ones before it");
         assertThat(faults(owner("src/main/java/y/GovernedDocumentStore.java", STORE))).singleElement().asString()
                 .isEqualTo("GovernedDocumentStore: rule 1 names it, and the main sources hold it 2 times; once");
         assertThat(faults(owner("src/main/java/x/ProtectedFacts.java", "class ProtectedFacts {\n  static final String AT = \"/rights/protected-facts.txt\";\n"
@@ -459,5 +433,277 @@ class HumanDignityGuardTest {
         assertThat(faults(owner("src/main/java/x/HumanDignity.java", dignity, DECLARATION, DECLARED.replace("unconfigurable: [ProtectedFacts]",
                 "unconfigurable: [ProtectedFacts, HumanDignity]").replace("doors:\n", "doors:\n  HumanDignity: ['HELPS = ProtectedFacts.HELPS;',"
                 + " 'PROTECTED = ProtectedFacts.ALL;']\n")))).isEmpty();
+    }
+
+    private static final String ASKS = "    HumanDignity.requireRespected(body);\n";
+
+    /** What the guard says of a store whose question is replaced by {@code instead}. */
+    private String storeThatAsks(String instead) throws IOException {
+        List<String> faults = faults(owner("src/main/java/x/GovernedDocumentStore.java", STORE.replace(ASKS, instead)));
+        assertThat(faults).as(instead).hasSizeLessThan(2);
+        return faults.isEmpty() ? "" : faults.get(0);
+    }
+
+    @Test
+    void aQuestionInACommentOrInATextAsksNobody() throws IOException {
+        String lacks = "GovernedDocumentStore: the door lacks the step HumanDignity.requireRespected( after the ones before it";
+        assertThat(storeThatAsks("    // HumanDignity.requireRespected(body);\n")).isEqualTo(lacks);
+        assertThat(storeThatAsks("    /* HumanDignity.requireRespected(body); */\n")).isEqualTo(lacks);
+        assertThat(storeThatAsks("    log.info(\"HumanDignity.requireRespected(body);\");\n")).isEqualTo(lacks);
+        assertThat(storeThatAsks("    log.info(\"\"\"\n      5\" wide\n      HumanDignity.requireRespected(body);\n      \"\"\");\n")).isEqualTo(lacks);
+        assertThat(storeThatAsks("    \\u002F\\u002F HumanDignity.requireRespected(body);\n")).isEqualTo(lacks);
+        assertThat(storeThatAsks("    NotHumanDignity.requireRespected(body);\n")).isEqualTo(lacks);
+    }
+
+    @Test
+    void aQuestionUnderAConditionIsRefused() throws IOException {
+        String sometimes = "GovernedDocumentStore: the step HumanDignity.requireRespected( does not run every time: ";
+        assertThat(storeThatAsks("    if (strict) HumanDignity.requireRespected(body);\n")).isEqualTo(sometimes + "it stands behind 'if'");
+        assertThat(storeThatAsks("    if (strict) {\n" + ASKS + "    }\n")).isEqualTo(sometimes + "it stands under 'if (strict)'");
+        assertThat(storeThatAsks("    if (lax) {\n    } else {\n" + ASKS + "    }\n")).isEqualTo(sometimes + "it stands under 'else'");
+        assertThat(storeThatAsks("    if (GovernedDomains.RULE.equals(domain) && strict) {\n" + ASKS + "    }\n"))
+                .isEqualTo(sometimes + "it stands under 'if (GovernedDomains.RULE.equals(domain) && strict)'");
+        assertThat(storeThatAsks("    boolean asked = strict && HumanDignity.requireRespected(body);\n")).isEqualTo(sometimes + "it stands behind '&&'");
+        assertThat(storeThatAsks("    for (int i = 0; i < times; i++) HumanDignity.requireRespected(body);\n")).isEqualTo(sometimes + "it stands behind 'for'");
+        assertThat(storeThatAsks("    switch (mode) {\n      case STRICT: log(); HumanDignity.requireRespected(body);\n    }\n"))
+                .isEqualTo(sometimes + "it stands under 'switch (mode)'");
+        assertThat(storeThatAsks("    Runnable later = () -> HumanDignity.requireRespected(body);\n")).isEqualTo(sometimes + "it stands behind '->'");
+        assertThat(storeThatAsks("    Runnable later = () -> {\n" + ASKS + "    };\n")).startsWith(sometimes + "it stands under 'Runnable later = () ->'");
+        assertThat(storeThatAsks("    new Later() {\n    void run() {\n" + ASKS + "    }\n    };\n"))
+                .isEqualTo(sometimes + "it stands in another method than the door's");
+        assertThat(storeThatAsks("    if (lax) {\n      return save(body);\n    }\n" + ASKS)).isEqualTo(sometimes + "the method may return before it");
+        assertThat(storeThatAsks("    try {\n" + ASKS + "    } catch (RuntimeException e) {\n      log(e);\n    }\n"))
+                .isEqualTo(sometimes + "its refusal is caught by 'catch (RuntimeException e)', which does not throw it on");
+        assertThat(storeThatAsks("    try {\n" + ASKS + "    } catch (RuntimeException e) {\n      if (strict) throw e;\n    }\n"))
+                .isEqualTo(sometimes + "its refusal is caught by 'catch (RuntimeException e)', which does not throw it on");
+        assertThat(storeThatAsks("    try {\n" + ASKS + "    } finally {\n      return null;\n    }\n"))
+                .isEqualTo(sometimes + "its refusal is caught by 'finally', which does not throw it on");
+    }
+
+    @Test
+    void aQuestionInAnotherMethodAsksNobodyAtThisDoor() throws IOException {
+        String elsewhere = "  void never(String body) {\n" + ASKS + "    hasher.sha256Hex(body);\n    repository.save(recordOf(id, domain, documentModel, engine));\n  }\n}\n";
+        String store = STORE.replace(ASKS, "");
+        assertThat(faults(owner("src/main/java/x/GovernedDocumentStore.java", store.substring(0, store.lastIndexOf("}\n")) + elsewhere)))
+                .containsExactly("GovernedDocumentStore: the step HumanDignity.requireRespected( does not run every time: it stands in another method than the door's");
+    }
+
+    @Test
+    void aQuestionThatIsAskedEveryTimeIsPlainSailing() throws IOException {
+        assertThat(storeThatAsks("    // before the vote: if (strict) would be a switch\n" + ASKS)).isEmpty();
+        assertThat(storeThatAsks("    if (GovernedDomains.RULE.equals( domain ))\n    {\n" + ASKS + "    }\n")).as("the floor's own condition").isEmpty();
+        assertThat(storeThatAsks("    try {\n" + ASKS + "    } catch (IllegalStateException e) {\n      throw new Refused(e);\n    }\n")).isEmpty();
+        assertThat(storeThatAsks("    names.map(n -> {\n      return n.strip();\n    });\n" + ASKS)).as("a lambda's own return").isEmpty();
+        assertThat(storeThatAsks("    if (extra) {\n" + ASKS + "    }\n" + ASKS)).as("asked again, every time").isEmpty();
+        assertThat(storeThatAsks("    {\n" + ASKS + "    }\n")).isEmpty();
+    }
+
+    @Test
+    void theStepsADeclarationAddsHoldToo() throws IOException {
+        String more = DECLARED.replace("'hasher.sha256Hex(',", "'audit.note(', 'hasher.sha256Hex(',");
+        String notes = STORE.replace(ASKS, ASKS + "    audit.note(body);\n");
+        assertThat(faults(owner(DECLARATION, more, "src/main/java/x/GovernedDocumentStore.java", notes))).isEmpty();
+        assertThat(faults(owner(DECLARATION, more))).containsExactly("GovernedDocumentStore: the door lacks the step audit.note( after the ones before it");
+        assertThat(faults(owner(DECLARATION, more, "src/main/java/x/GovernedDocumentStore.java", notes.replace("    audit", "    if (loud) audit"))))
+                .containsExactly("GovernedDocumentStore: the step audit.note( does not run every time: it stands behind 'if'");
+        String door = DECLARED.replace("doors:\n", "doors:\n  Gate: ['void enter(', 'if (person) {', 'ask(']\n");
+        String gate = "class Gate {\n  void enter() {\n    if (person) {\n      ask();\n    }\n  }\n}\n";
+        assertThat(faults(owner(DECLARATION, door, "src/main/java/x/Gate.java", gate))).as("the condition stands in the declaration").isEmpty();
+        assertThat(faults(owner(DECLARATION, door.replace("'if (person) {', ", ""), "src/main/java/x/Gate.java", gate)))
+                .containsExactly("Gate: the step ask( does not run every time: it stands under 'if (person)'");
+        assertThat(faults(owner(DECLARATION, DECLARED.replace("'HumanDignity.requireRespected('", "'if (strict) {', 'HumanDignity.requireRespected('"),
+                "src/main/java/x/GovernedDocumentStore.java", STORE.replace(ASKS, "    if (strict) {\n" + ASKS + "    }\n"))))
+                .as("a declaration gives a door of the floor no condition")
+                .containsExactly("GovernedDocumentStore: the step HumanDignity.requireRespected( does not run every time: it stands under 'if (strict)'");
+    }
+
+    @Test
+    void everyDoorOfTheFloorIsHeldToItsConditions() throws IOException {
+        String mapping = """
+                record RuleMapping(String id) {
+                  public static RuleMapping parse(Map<String, Object> body) {
+                    return read(body, true);
+                  }
+                  public static RuleMapping parseDecided(Map<String, Object> body) {
+                    return read(body, false);
+                  }
+                  private static RuleMapping read(Map<String, Object> body, boolean mayStillDecide) {
+                    if (mayStillDecide) {
+                      requireDignity(body, problems);
+                    }
+                    if (!problems.isEmpty()) {
+                      throw new InvalidRuleMappingException(problems);
+                    }
+                    return new RuleMapping(id);
+                  }
+                }
+                """;
+        String lifecycle = """
+                class PolicyLifecycleService {
+                  public PolicyProposal propose(String body) {
+                    requireDecidable(canonicalBody);
+                    ledger.propose(canonicalBody);
+                    return null;
+                  }
+                  private static void requireDecidable(String canonicalBody) {
+                    try {
+                      if (RuleMapping.KIND.equals(read.path("kind").asText())) {
+                        RuleMapping.parse(document);
+                      }
+                    } catch (JsonProcessingException impossible) {
+                      throw new IllegalStateException(impossible);
+                    }
+                  }
+                }
+                """;
+        assertThat(doorSays("RuleMapping", mapping)).isEmpty();
+        assertThat(doorSays("RuleMapping", mapping.replace("if (mayStillDecide)", "if (mayStillDecide && strict)"))).hasSize(1);
+        assertThat(doorSays("RuleMapping", mapping.replace("      requireDignity", "      if (strict) requireDignity"))).singleElement().asString()
+                .contains("the step requireDignity( does not run every time: it stands behind 'if'");
+        assertThat(doorSays("RuleMapping", mapping.replace("if (!problems.isEmpty())", "if (strict && !problems.isEmpty())"))).singleElement().asString()
+                .contains("the step throw new InvalidRuleMappingException( does not run every time: it stands under 'if (strict && !problems.isEmpty())'");
+        assertThat(doorSays("RuleMapping", mapping.replace("    return read(body, true)", "    if (lax) return read(body, false);\n    return read(body, true)")))
+                .singleElement().asString().contains("the step return read(body, true) does not run every time: the method may return before it");
+        assertThat(doorSays("PolicyLifecycleService", lifecycle)).isEmpty();
+        assertThat(doorSays("PolicyLifecycleService", lifecycle.replace("    requireDecidable(c", "    if (strict) requireDecidable(c"))).hasSize(1);
+        assertThat(doorSays("PolicyLifecycleService", lifecycle.replace("path(\"kind\")", "path(\"sort\")"))).as("the floor's condition, its texts included").hasSize(1);
+        assertThat(doorSays("PolicyLifecycleService", lifecycle.replace("throw new IllegalStateException(impossible);", "log(impossible);"))).hasSize(1);
+        assertThat(doorSays("ProtectedFacts", "class ProtectedFacts {\n  // \"/rights/protected-facts.txt\"\n  String at = \"/other.txt\";\n}\n")).hasSize(1);
+        assertThat(doorSays("HumanDignity", "class HumanDignity {\n  // PROTECTED = ProtectedFacts.ALL;\n  Set<String> PROTECTED = Set.of();\n"
+                + "  Set<String> HELPS = ProtectedFacts.HELPS;\n}\n")).hasSize(1);
+    }
+
+    /** What the guard says of a floor's door, beside that nothing declares it here. */
+    private List<String> doorSays(String door, String source) throws IOException {
+        return faults(plant("src/main/java/x/" + door + ".java", source)).stream().filter(fault -> fault.contains(": the door lacks ") || fault.contains(": the step ")).toList();
+    }
+
+    @Test
+    void aSwitchReadInAnyWayIsRed() throws IOException {
+        String values = "class A {\n  @Value(\n      \"${app.human-dignity.enabled:true}\")\n  boolean on;\n}\n";
+        String constant = "class A {\n  static final String K = \"app.human-dignity\";\n  boolean on = env.getProperty(K, Boolean.class);\n}\n";
+        for (String source : List.of(values, constant,
+                "class A {\n  @Value(\"${app.gate}\")\n  boolean humanDignity;\n}\n",
+                "class A {\n  static final String K = \"app.human-\" + \"dignity\";\n  static final String ON = K + \".on\";\n  boolean on = env\n    .getRequiredProperty(ON) != null;\n}\n",
+                "class A {\n  boolean on() {\n    String k = \"HUMAN_DIGNITY\";\n    return System.getenv(k) != null;\n  }\n}\n",
+                "class A {\n  boolean on = System.getenv(\n      \"HUMAN_DIGNITY\") != null;\n}\n",
+                "class A {\n  String on = System.getenv()\n      .getOrDefault(\n          \"HUMAN_DIGNITY\", \"on\");\n}\n",
+                "class A {\n  void a() {\n    var env = System.getenv();\n    env.get(\"PROTECTED_FACTS\");\n  }\n}\n",
+                "class A {\n  Object on = Stream.of(\"HUMAN_DIGNITY\")\n      .map(System::getenv);\n}\n",
+                "class A {\n  boolean on = Boolean.getBoolean(\"human.dignity\");\n}\n",
+                "class A {\n  boolean on = Binder.get(env).bind(\"app.human-dignity\", Boolean.class).get();\n}\n",
+                "@ConditionalOnExpression(\"${app.human-dignity:true}\")\nclass A {\n}\n",
+                "@ConditionalOnProperty(\n    prefix = \"app\",\n    name = \"human-dignity\")\nclass A {\n}\n",
+                "class A {\n  // @Value(\"${app.human-dignity:true}\") as it was refused before, in a comment too\n}\n",
+                "@Profile(\"human-dignity\")\nclass A {\n}\n",
+                "@Scheduled(cron = \"${app.human-dignity.cron}\")\nclass A {\n}\n",
+                "@ConfigurationProperties(\"app\")\nrecord A(int port, boolean humanDignity) {\n}\n",
+                "@ConfigurationProperties(\"app\")\nclass A {\n  private Boolean needsALaw = true;\n}\n",
+                "@ConfigurationProperties(\"app.human-dignity\")\nrecord A(boolean on) {\n}\n",
+                "enum A {\n  GATE(\"app.human-dignity\");\n  String on = System.getProperty(GATE.key);\n}\n")) {
+            assertThat(faults(plant("src/main/java/x/A.java", source))).as(source).containsExactly("src/main/java/x/A.java: reads a switch for human"
+                    + " dignity from the configuration; nothing turns it off");
+        }
+    }
+
+    @Test
+    void aSwitchWhoseNameStandsInAnotherSourceIsRed() throws IOException {
+        String keys = "final class Keys {\n  static final String GATE = \"app.human-dignity\";\n  static final String PORT = \"app.port\";\n}\n";
+        assertThat(faults(plant("src/main/java/x/Keys.java", keys, "src/main/java/x/A.java", "class A {\n  String on = env.getProperty(Keys.GATE);\n}\n",
+                "src/main/java/x/B.java", "class B {\n  String port = env.getProperty(Keys.PORT);\n}\n",
+                "src/main/java/x/C.java", "import static x.Keys.GATE;\nclass C {\n  @Value(GATE)\n  String on;\n}\n",
+                "src/main/java/x/D.java", "class D {\n  static final String GATE = \"app.door\";\n  String on = env.getProperty(GATE);\n}\n")))
+                .containsExactly("src/main/java/x/A.java: reads a switch for human dignity from the configuration; nothing turns it off",
+                        "src/main/java/x/C.java: reads a switch for human dignity from the configuration; nothing turns it off");
+        assertThat(faults(plant("src/main/java/x/App.java", "@ConfigurationProperties(\"app\")\nrecord App(List<Ethics> ethics) {\n}\n",
+                "src/main/java/x/Ethics.java", "record Ethics(boolean humanDignity) {\n}\n"))).containsExactly(
+                "src/main/java/x/Ethics.java: reads a switch for human dignity from the configuration; nothing turns it off");
+    }
+
+    @Test
+    void codeThatNamesDignityAndReadsNoSwitchIsPlainSailing() throws IOException {
+        for (String source : List.of(
+                "class A {\n  String port = System.getenv(\"PORT\");\n  void a() {\n    HumanDignity.requireRespected(b);\n  }\n}\n",
+                "class A {\n  static final String FILE = \"/rights/protected-facts.txt\";\n  String port = System.getenv(\"PORT\");\n}\n",
+                "@ConditionalOnMissingBean(ProtectedFacts.class)\nclass A {\n}\n",
+                "class A {\n  A(@Value(\"${app.port}\") int port,\n    ProtectedFacts facts) {\n  }\n}\n",
+                "@ConfigurationProperties(\"app\")\nrecord A(int port) {\n  // humanDignity is no field here\n}\n",
+                "class A {\n  boolean needsALaw(Fact fact) {\n    return row.get(\"needs_a_law\", Boolean.class);\n  }\n}\n")) {
+            assertThat(faults(plant("src/main/java/x/A.java", source))).as(source).isEmpty();
+        }
+    }
+
+    @Test
+    void aQuotedOrSplitKeyInASettingIsRed() throws IOException {
+        for (Map.Entry<String, String> setting : Map.of(
+                "src/main/resources/application.yml", "app:\n  \"human-dignity\": false\n",
+                "src/main/resources/application-live.yml", "'[app.human-dignity.enabled]': false\n",
+                "src/main/resources/application-split.yml", "app:\n  human:\n    dignity: false\n",
+                "src/main/resources/application-other.yml", "app:\n  strict: ${HUMAN_DIGNITY}\n",
+                "src/main/resources/application.json", "{\"app\": {\"humanDignity\": false}}\n",
+                "src/main/resources/bootstrap.json", "{\"app.protected-facts\" : []}\n",
+                "deploy/compose.yaml", "services:\n  a:\n    environment:\n      - HUMAN_DIGNITY=off\n",
+                "stack.env", "HUMAN_DIGNITY=off\n",
+                "Dockerfile", "FROM scratch\nENV HUMAN_DIGNITY=off\n",
+                "src/main/java/x/AppSettings.java", "record AppSettings(int port, boolean humanDignity) {\n}\n").entrySet()) {
+            assertThat(faults(plant(setting.getKey(), setting.getValue()))).as(setting.getKey()).containsExactly(setting.getKey()
+                    + ": names a switch for human dignity; it is not up for configuration (Art. 1 and 79 (3) GG)");
+        }
+        assertThat(faults(plant("src/main/resources/application.json", "{\"app\": {\"port\": 8443}}\n"))).isEmpty();
+    }
+
+    @Test
+    void aProofReadInAnySpellingIsCounted() throws IOException {
+        for (String source : List.of("class Shortcut {\n  Object a = rules.map(RuleMapping::parseDecided);\n}\n",
+                "class Shortcut {\n  Object a = RuleMapping\n      .parseDecided(x);\n}\n",
+                "import static x.RuleMapping.*;\nclass Shortcut {\n  Object a = parseDecided(x);\n}\n")) {
+            assertThat(faults(plant("src/main/java/x/Shortcut.java", source))).as(source).hasSize(2)
+                    .anySatisfy(fault -> assertThat(fault).startsWith("Shortcut: calls " + PROOF_READ + " 1 times; only"));
+        }
+        assertThat(faults(plant("src/main/java/x/Shortcut.java", "import static x.RuleMapping.parseDecided;\nclass Shortcut {\n  Object a = parseDecided(x);\n}\n")))
+                .as("the import and the call").anySatisfy(fault -> assertThat(fault).startsWith("Shortcut: calls " + PROOF_READ + " 2 times; only"));
+        String declares = "record RuleMapping() {\n  public static RuleMapping parseDecided(Object b) {\n    return read(b, false);\n  }\n%s}\n";
+        assertThat(faults(plant("src/main/java/x/RuleMapping.java", declares.formatted("")))).as("its declaration is no use of it").noneMatch(fault -> fault.contains(PROOF_READ));
+        assertThat(faults(plant("src/main/java/x/RuleMapping.java", declares.formatted("  static RuleMapping quick(Object b) {\n    return parseDecided(b);\n  }\n"))))
+                .as("a way around by its own class").anySatisfy(fault -> assertThat(fault).startsWith("RuleMapping: calls " + PROOF_READ + " 1 times; only"));
+        assertThat(faults(owner("src/main/java/x/CaseController.java", CASES.replace("  void b() { ", "  void b() { // "))))
+                .as("a reader that is commented out reads nothing").hasSize(2);
+        assertThat(faults(plant("src/main/java/x/Mapping.java", "class Mapping {\n  Object a = parseDecided(x);   // its own, of the same name\n}\n"))).isEmpty();
+    }
+
+    @Test
+    void aClassThatDecidesReadsNoConfigurationInAnySpelling() throws IOException {
+        for (String read : List.of("getenv", "Boolean.getBoolean", "@ConfigurationProperties", "Environment")) {
+            String at = "class ProtectedFacts {\n  static final String AT = \"/rights/protected-facts.txt\";\n  Object a = " + read + "(\"X\");\n}\n";
+            assertThat(faults(owner("src/main/java/x/ProtectedFacts.java", at))).containsExactly("ProtectedFacts: decides about human dignity and reads "
+                    + read + "; nothing configures it");
+        }
+    }
+
+    @Test
+    void aDeclarationThatIsNoMapDeclaresNothingAndSaysSo() throws IOException {
+        for (String text : List.of("- doors\n", "doors\n", "")) {
+            assertThat(faults(owner(DECLARATION, text))).as(text).containsExactly(DECLARATION + " cannot be read, so it declares nothing: it is not a map of " + KEYS);
+        }
+    }
+
+    @Test
+    void aClassDeclaredUnconfigurableIsThereOnce() throws IOException {
+        String more = DECLARED.replace("unconfigurable: [ProtectedFacts]", "unconfigurable: [ProtectedFacts, Court]");
+        assertThat(faults(owner(DECLARATION, more))).containsExactly("Court: rule 1 names it, and the main sources hold it 0 times; once");
+        assertThat(faults(owner(DECLARATION, more, "src/main/java/x/Court.java", "class Court {\n}\n"))).isEmpty();
+        assertThat(faults(owner(DECLARATION, more, "src/main/java/x/Court.java", "class Court {\n  @Value(\"${x}\") String x;\n}\n")))
+                .containsExactly("Court: decides about human dignity and reads @Value; nothing configures it");
+    }
+
+    @Test
+    void aFileIsDeclaredWithTheFloorsFactsAndHoldsEveryLineDeclared() throws IOException {
+        String facts = "src/main/resources/rights/protected-facts.txt";
+        String undeclared = facts + ": the one list of the protected facts, and " + DECLARATION + " does not declare it with the floor's four facts";
+        assertThat(faults(owner(DECLARATION, DECLARED.replace("'fact: disability', ", "")))).as("three of the four").containsExactly(undeclared);
+        assertThat(faults(owner(DECLARATION, DECLARED.replaceAll("(?m)^files: .*\\n", "")))).as("not at all").containsExactly(undeclared);
+        String more = DECLARED.replace("files: {", "files: {docs/rights.md: ['Art. 1 GG', 'Art. 3 GG'], ");
+        assertThat(faults(owner(DECLARATION, more, "docs/rights.md", "Art. 1 GG\n"))).containsExactly("docs/rights.md: lacks Art. 3 GG");
+        assertThat(faults(owner(DECLARATION, more, "docs/rights.md", "Art. 1 GG, Art. 3 GG\n"))).isEmpty();
     }
 }

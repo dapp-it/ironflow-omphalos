@@ -36,7 +36,7 @@
 
     <developers>
         <developer>
-            <name>Iron-Flow contributors</name>
+            <name>Dapp-IT Solutions GmbH in der Gründung</name>
         </developer>
     </developers>
 
@@ -70,6 +70,12 @@
              describes its REST surface the same way. -->
         <springdoc.version>3.2.1</springdoc.version>
         <spring-cloud.version>2026.0.0</spring-cloud.version>
+        <!-- Over Spring Boot 4.2.0's 11.0.27 for GHSA-hjgg-fgrg-v37h (critical); Boot's BOM reads this property. It can go when Boot's own
+             line reaches 11.0.29. This and every floor below is held by OmphalosSecurityFloorTest. -->
+        <tomcat.version>11.0.29</tomcat.version>
+        <!-- Spring Boot's own Reactor release train, number for number: iron-open-dgs-bom imports it before the DGS platform, which names
+             an older Reactor. A Boot bump that moves the train moves this line. -->
+        <reactor-bom.version>2026.0.0</reactor-bom.version>
         <!-- Hadoop (through Iceberg and Parquet) brings commons-io 2.16.1, while commons-csv 1.14 calls a class added later;
              the mismatch is invisible at compile time and fails at the first CSV read. -->
         <commons-io.version>2.19.0</commons-io.version>
@@ -91,6 +97,17 @@
         <!-- ISO 18013-5 mdoc verification: Authlete's CBOR/COSE/CWT library, Apache-2.0, pure Java. -->
         <authlete-cbor.version>1.21</authlete-cbor.version>
         <aircompressor.version>2.0.3</aircompressor.version>
+        <!-- Libraries that come in through others and are managed for their published holes alone: guava (GHSA-xxph-c9ww-hj94) through
+             hadoop-common and the Pulsar client; snappy-java (GHSA-gwq9-9ffj-mvrv, GHSA-q233-g92q-qxp6, GHSA-pm27-vjq7-f5fv) through
+             parquet-hadoop; scram (GHSA-p9jg-fcr6-3mhf) through r2dbc-postgresql; commons-configuration2 (GHSA-337m-mw94-2v6g) and kerby
+             (GHSA-x6vc-x4v4-hjhr, all its modules together by its BOM) through hadoop-common; httpclient 4 (GHSA-7r82-7xv7-xcpj) through
+             eureka-client. A module declares none of them. -->
+        <guava.version>33.7.2-jre</guava.version>
+        <snappy-java.version>1.1.10.9</snappy-java.version>
+        <scram.version>3.3</scram.version>
+        <commons-configuration2.version>2.15.0</commons-configuration2.version>
+        <kerby.version>2.1.2</kerby.version>
+        <httpclient4.version>4.5.14</httpclient4.version>
         <commons-csv.version>1.14.1</commons-csv.version>
         <java-json-canonicalization.version>1.1</java-json-canonicalization.version>
         <json-schema-validator.version>1.5.1</json-schema-validator.version>
@@ -118,30 +135,29 @@
         <workqueue-line.jackson-bom.version>3.2.3</workqueue-line.jackson-bom.version>
         <workqueue-line.jackson-2-bom.version>2.22.3</workqueue-line.jackson-2-bom.version>
         <workqueue-line.pulsar.version>5.0.0</workqueue-line.pulsar.version>
-        <workqueue-line.opentelemetry.version>1.66.0</workqueue-line.opentelemetry.version>
+        <workqueue-line.opentelemetry.version>1.68.0</workqueue-line.opentelemetry.version>
         <!-- The instrumentation release built for that SDK: the pair the one-release-line rule checks. -->
-        <workqueue-line.opentelemetry-instrumentation.version>2.32.0</workqueue-line.opentelemetry-instrumentation.version>
+        <workqueue-line.opentelemetry-instrumentation.version>2.34.0</workqueue-line.opentelemetry-instrumentation.version>
         <workqueue-line.postgresql.version>42.7.14</workqueue-line.postgresql.version>
         <!-- Pulsar 5.0.0's BOM brings Bouncy Castle 1.86 (its client is built against it). -->
         <workqueue-line.bcprov.version>1.86</workqueue-line.bcprov.version>
         <workqueue-line.mysql.version>26.10.0</workqueue-line.mysql.version>
-        <!-- The reactive security kit's consumers line (mvn test -P consumers-line): the Boot 4.1.1 line its consumers run. -->
-        <consumers-line.spring-boot.version>4.1.1</consumers-line.spring-boot.version>
-        <consumers-line.spring-framework.version>7.0.9</consumers-line.spring-framework.version>
-        <consumers-line.spring-security.version>7.1.1</consumers-line.spring-security.version>
-        <consumers-line.spring-graphql.version>2.0.5</consumers-line.spring-graphql.version>
-        <consumers-line.reactor-bom.version>2025.0.7</consumers-line.reactor-bom.version>
-        <consumers-line.micrometer.version>1.17.1</consumers-line.micrometer.version>
-        <consumers-line.micrometer-tracing.version>1.7.1</consumers-line.micrometer-tracing.version>
-        <consumers-line.netty.version>4.2.17.Final</consumers-line.netty.version>
-        <consumers-line.jackson-bom.version>3.1.5</consumers-line.jackson-bom.version>
+        <!-- The reactive security kit's consumers line (mvn test -P consumers-line): the Boot 4.1.3 line its consumers run. -->
+        <consumers-line.spring-boot.version>4.1.3</consumers-line.spring-boot.version>
+        <consumers-line.spring-framework.version>7.0.11</consumers-line.spring-framework.version>
+        <consumers-line.spring-security.version>7.1.3</consumers-line.spring-security.version>
+        <consumers-line.spring-graphql.version>2.0.7</consumers-line.spring-graphql.version>
+        <consumers-line.reactor-bom.version>2025.0.9</consumers-line.reactor-bom.version>
+        <consumers-line.micrometer.version>1.17.3</consumers-line.micrometer.version>
+        <consumers-line.micrometer-tracing.version>1.7.3</consumers-line.micrometer-tracing.version>
+        <consumers-line.netty.version>4.2.20.Final</consumers-line.netty.version>
+        <consumers-line.jackson-bom.version>3.1.8</consumers-line.jackson-bom.version>
         <!-- Build plugins: managed in pluginManagement below. -->
         <flatten-maven-plugin.version>1.7.3</flatten-maven-plugin.version>
         <jacoco-maven-plugin.version>0.8.14</jacoco-maven-plugin.version>
         <dependency-check-maven.version>12.2.2</dependency-check-maven.version>
         <cyclonedx-maven-plugin.version>2.9.1</cyclonedx-maven-plugin.version>
         <odc.skip>false</odc.skip>
-        <odc.data.directory>${user.home}/.cache/dependency-check</odc.data.directory>
         <odc.nvd.valid.hours>24</odc.nvd.valid.hours>
     </properties>
 
@@ -203,6 +219,44 @@
                 <groupId>io.airlift</groupId>
                 <artifactId>aircompressor</artifactId>
                 <version>${aircompressor.version}</version>
+            </dependency>
+            <!-- The security floors of libraries that come in through others (see guava.version above). -->
+            <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>${guava.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.xerial.snappy</groupId>
+                <artifactId>snappy-java</artifactId>
+                <version>${snappy-java.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.ongres.scram</groupId>
+                <artifactId>scram-client</artifactId>
+                <version>${scram.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.ongres.scram</groupId>
+                <artifactId>scram-common</artifactId>
+                <version>${scram.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.commons</groupId>
+                <artifactId>commons-configuration2</artifactId>
+                <version>${commons-configuration2.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.httpcomponents</groupId>
+                <artifactId>httpclient</artifactId>
+                <version>${httpclient4.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.apache.kerby</groupId>
+                <artifactId>kerby-bom</artifactId>
+                <version>${kerby.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
             </dependency>
             <dependency>
                 <groupId>org.springdoc</groupId>
@@ -413,6 +467,11 @@
                     <groupId>org.owasp</groupId>
                     <artifactId>dependency-check-maven</artifactId>
                     <version>${dependency-check-maven.version}</version>
+                    <configuration>
+                        <!-- Here and in no property: iron-open-dgs-bom is installed with every property of this pom resolved, and this
+                             one would name the home folder of whoever built it. -->
+                        <dataDirectory>${user.home}/.cache/dependency-check</dataDirectory>
+                    </configuration>
                 </plugin>
                 <plugin>
                     <groupId>org.cyclonedx</groupId>

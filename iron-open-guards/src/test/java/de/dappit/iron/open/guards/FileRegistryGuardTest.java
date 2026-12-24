@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Copyright (c) Iron-Flow contributors
+// Copyright (c) Dapp-IT Solutions GmbH in der Gründung
 
 package de.dappit.iron.open.guards;
 
@@ -460,5 +460,79 @@ class FileRegistryGuardTest {
         assertThat(kind("Dockerfile")).isEqualTo("Dockerfile");
         assertThat(kind(".gitignore")).isEqualTo(".gitignore");
         assertThat(kind("a/B.JAVA")).isEqualTo("java");
+    }
+
+    /** What the guard says when the family {@code sound}, which takes {@code x/y.md}, is written otherwise or followed by more lines. */
+    private List<String> judgeSound(String name, String old, String instead, String... more) throws IOException, InterruptedException {
+        String sound = "  - {id: sound, is: \"x\", in: [\"x/*\"], kinds: [md], by: a person or an agent, licence: Apache-2.0, answers: x}\n";
+        assertThat(sound).contains(old);
+        Path root = planted(name, HEAD + FAMILIES + REGISTRY_FAMILY + sound.replace(old, instead) + String.join("", more));
+        Planted.write(root.resolve("x/y.md"), "# y\n");
+        return judge(root);
+    }
+
+    @Test
+    void aFamilyThatLeavesSomethingUnsaidIsNamedFieldByField() throws IOException, InterruptedException {
+        assertThat(judgeSound("said", "", "")).isEmpty();
+        assertThat(judgeSound("no-is", "is: \"x\", ", "")).containsExactly("the family sound does not say: is");
+        assertThat(judgeSound("blank-is", "is: \"x\"", "is: \" \"")).containsExactly("the family sound does not say: is");
+        assertThat(judgeSound("no-by", "by: a person or an agent, ", "")).containsExactly("the family sound does not say: by");
+        assertThat(judgeSound("no-licence", "licence: Apache-2.0, ", "")).containsExactly("the family sound does not say: licence");
+        assertThat(judgeSound("no-answers", ", answers: x", "")).containsExactly("the family sound does not say: answers");
+    }
+
+    @Test
+    void aFamilyAProgramMakesSaysHowItIsMadeAgain() throws IOException, InterruptedException {
+        String program = HEAD.replace("licences:", "  a program: \"written by a program\"\nlicences:");
+        String made = "  - {id: made, is: \"x\", in: [\"x/*\"], kinds: [md], by: a program, licence: Apache-2.0, answers: x}\n";
+        Path root = planted("made", program + FAMILIES + REGISTRY_FAMILY + made);
+        Planted.write(root.resolve("x/y.md"), "# y\n");
+        assertThat(judge(root)).containsExactly("the family made is made by a program and does not say how it is made again");
+        Files.writeString(root.resolve(REGISTRY), program + FAMILIES + REGISTRY_FAMILY + made.replace("by: a program", "by: a program, again: \"run it\""));
+        assertThat(judge(root)).isEmpty();
+    }
+
+    @Test
+    void aFamilyThatStandsThereTwiceIsNamed() throws IOException, InterruptedException {
+        assertThat(judgeSound("double", "id: sound", "id: code")).contains("the family code stands there twice");
+    }
+
+    @Test
+    void aFamilyTakesNoKindThatNeedsALineOfItsOwnAndGuessesNone() throws IOException, InterruptedException {
+        assertThat(judgeSound("jars", "kinds: [md]", "kinds: [md, jar, pem]")).containsExactly(
+                "the family sound takes .jar files: each of those needs a line of its own",
+                "the family sound takes .pem files: each of those needs a line of its own");
+        assertThat(judgeSound("guess", "kinds: [md]", "kinds: [md, \"m*\", \"{md,txt}\"]")).containsExactly(
+                "the family sound takes the kind m*: a kind is named, not guessed",
+                "the family sound takes the kind {md,txt}: a kind is named, not guessed");
+    }
+
+    @Test
+    void aLineOfItsOwnSaysEverythingOnceAboutAFileThatIsThere() throws IOException, InterruptedException {
+        Path root = planted("line", HEAD + FAMILIES + REGISTRY_FAMILY);
+        Planted.write(root.resolve("lib/key.pem"), "-----BEGIN NOTHING-----\n");
+        String line = "  - {file: lib/key.pem, is: \"a planted file\", from: \"this test\", licence: Apache-2.0, models: \"yes\", sha256: "
+                + digest(root.resolve("lib/key.pem")) + "}\n";
+        String registry = HEAD + FAMILIES + REGISTRY_FAMILY + "own:\n";
+        Files.writeString(root.resolve(REGISTRY), registry + line + line);
+        assertThat(judge(root)).containsExactly("lib/key.pem has two lines of its own");
+        for (Map.Entry<String, String> field : Map.of("is", "is: \"a planted file\", ", "from", "from: \"this test\", ",
+                "licence", "licence: Apache-2.0, ", "models", "models: \"yes\", ").entrySet()) {
+            assertThat(line).contains(field.getValue());
+            Files.writeString(root.resolve(REGISTRY), registry + line.replace(field.getValue(), ""));
+            assertThat(judge(root)).containsExactly("lib/key.pem does not say: " + field.getKey());
+        }
+        Files.writeString(root.resolve(REGISTRY), registry + line.replaceAll(", sha256: \\w+", ""));
+        assertThat(judge(root)).containsExactly("lib/key.pem does not say: sha256",
+                "lib/key.pem is not the file that was looked into: its digest has changed");
+        Files.writeString(root.resolve(REGISTRY), registry + line.replace("Apache-2.0", "Unknown-1.0"));
+        assertThat(judge(root)).containsExactly("lib/key.pem names the licence Unknown-1.0, which the registry does not know");
+        Files.writeString(root.resolve(REGISTRY), registry + line + line.replace("lib/key.pem", "lib/gone.pem"));
+        assertThat(judge(root)).containsExactly("lib/gone.pem has a line of its own and is not in the repository");
+    }
+
+    @Test
+    void aRegistryWithoutAFamilyIsRefusedBesideTheFilesNobodyTakes() throws IOException, InterruptedException {
+        assertThat(judge(planted("none", HEAD))).contains(REGISTRY + " names no family", "pom.xml belongs to no family");
     }
 }
