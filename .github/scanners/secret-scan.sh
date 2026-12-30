@@ -21,9 +21,10 @@
 # Four checks over everything a push publishes: the added lines of every commit and of the range's net diff (files git calls binary
 # and what merges wrote included), the commit messages and the other headers of a commit but who made it, the names of the files, and the parts of packed files (range_lines.py, beside
 # this file, reads them all):
-#   1. secret-looking paths: secrets/, .env, keys, keystores, and the word "credentials" in a file's basename unless the file is source;
+#   1. secret-looking paths: secrets/, .env and its kinds, keys, keystores, password files, and the word "credentials" in a file's basename
+#      unless the file is source;
 #   2. secret-looking patterns: token families, private keys, and assignments to a NAME holding token|secret|password|passwd|api_key|
-#      private_key|credential in any case (env, JSON, escaped JSON);
+#      private_key|credential in any case (env, JSON, escaped JSON), a password with marks in it included;
 #   3. every value held in the folder of the local secret values (local_values.py, beside this file, reads them; a file of that folder it
 #      cannot read is named, and the scan is refused);
 #   4. the private words.
@@ -41,7 +42,8 @@
 # pattern, one file at a time. A repository without that list excuses nothing. A range that changes the list says so.
 # A private key in base64 PKCS#8 (what Java's PrivateKey.getEncoded() gives) is found by its CONTENT too, in any file, test code included,
 # with no excuse, and so are the bodies of PKCS#1 (RSA, DSA) and SEC1 (EC) keys without their PEM lines and any of the three in hex DER.
-# Not seen, decided: a bare private scalar (in hex or base64 it looks like a digest), a key cut into pieces under 40 characters, hex with
+# Not seen, decided: a password of plain words or with a blank in it (it reads like any sentence), one in the test code's own made-up data, one
+# without quotes in source code (it reads like code), a bare private scalar (in hex or base64 it looks like a digest), a key cut into pieces under 40 characters, hex with
 # separators.
 set -euo pipefail
 
@@ -79,29 +81,43 @@ status=0
 # explicit extension list (a Java class StsS3CredentialsService.java names the concept and holds none; its CONTENT still goes
 # through the pattern and value checks below). Fail closed: an unknown extension, none at all, a leading-dot name and a
 # trailing dot count as data.
+# The names a tool gives its secret file (an .env of one environment, an SSH key, a keystore, a password file, a cluster's or Terraform's state)
+# are flagged too, unless the file is source by its extension or an .env that says it is an example.
 SOURCE_EXTENSIONS='java kt ts tsx js mjs py go sh md'
-suspicious_paths() {
-  local path base lower ext allowed source
+KEY_PLACES='(^|/)secrets/|\.env$|\.key$|\.pem$|\.pk8$|\.p12$|\.jks$|id_rsa|(^|/)credentials/'
+TOOL_FILES='\.env\.[^/]*$|\.envrc$|(^|[/._-])id_(dsa|ecdsa|ed25519|xmss)[^/]*$'
+TOOL_FILES+='|\.(pfx|pkcs12|keystore|jceks|bks|bcfks|kdbx?|ppk|p8|keytab|agekey|kubeconfig|tfstate)$|\.tfstate\.[^/]*$'
+TOOL_FILES+='|(^|/)([._]netrc|\.pgpass|\.htpasswd|\.pypirc|\.vault-token|\.dockercfg|\.s3cfg|\.boto|\.my\.cnf|kubeconfig([._-][^/]*)?)$'
+TOOL_FILES+='|(^|/)\.(ssh|gnupg)/|(^|/)\.docker/config\.json$|(^|/)\.kube/config$'
+AN_EXAMPLE='\.env\.(example|sample|template|dist|tpl)$'
+is_source() {   # by an exact word of the list, never a substring of it ("java kt" is no extension)
+  local ext="" allowed
+  [[ "$1" == ?*.* ]] && ext="${1##*.}"
+  for allowed in $SOURCE_EXTENSIONS; do
+    [[ "$ext" == "$allowed" ]] && return 0
+  done
+  return 1
+}
+suspicious_paths() (   # a shell of its own, for nocasematch; matched in this shell, because a process for each name is slow over many files
+  shopt -s nocasematch
+  local path base lower
   while IFS= read -r path; do
     [[ -n "$path" ]] || continue
-    # here-strings, not pipes: grep -q ends a pipe early and pipefail would call that a failure
-    if grep -qiE '(^|/)secrets/|\.env$|\.key$|\.pem$|\.pk8$|\.p12$|\.jks$|id_rsa|(^|/)credentials/' <<<"$path"; then
+    if [[ "$path" =~ $KEY_PLACES ]]; then
       echo "$path"
       continue
     fi
     base="${path##*/}"
     lower="${base,,}"
+    if [[ "$path" =~ $TOOL_FILES && ! "$path" =~ $AN_EXAMPLE ]] && { [[ "$lower" == .env.* ]] || ! is_source "$lower"; }; then
+      echo "$path"
+      continue
+    fi
     if [[ "$lower" == *credentials* ]]; then
-      ext=""
-      [[ "$lower" == ?*.* ]] && ext="${lower##*.}"
-      source=0
-      for allowed in $SOURCE_EXTENSIONS; do   # an exact word, never a substring of the list ("java kt" is no extension)
-        [[ "$ext" == "$allowed" ]] && source=1
-      done
-      (( source == 1 )) || echo "$path"
+      is_source "$lower" || echo "$path"
     fi
   done
-}
+)
 echo "== suspicious paths"
 flagged="$(python3 -I "$HERE/range_lines.py" names "$R" | suspicious_paths)"
 if [[ -n "$flagged" ]]; then printf '%s\n' "$flagged"; status=1; else echo none; fi
@@ -126,8 +142,25 @@ LITERAL_RULES = [
     ("aws access key id", re.compile(r"AKIA(?!IOSFODNN7EXAMPLE)[0-9A-Z]{16}")),   # not AWS's own documented example key
     ("github token (ghp_ gho_ ghu_ ghs_ ghr_)", re.compile(r"gh[pousr]_[A-Za-z0-9]{30,}")),
     ("github fine-grained token", re.compile(r"github_pat_[A-Za-z0-9_]{22,}")),
-    ("slack token", re.compile(r"xox[bap]-")),
+    ("slack token", re.compile(r"xox[bap]-|xox[a-z](?:\.xox[a-z])?-[A-Za-z0-9-]{10,}|xapp-\d-[A-Za-z0-9-]{10,}")),
     ("signing key", re.compile(r"signkey-[a-z]+-[0-9a-f]{20,}")),
+    ("aws access key id", re.compile(r"(?<![A-Za-z0-9])(?:ASIA|ABIA|ACCA)(?!IOSFODNN7EXAMPLE)[A-Z2-7]{16}(?![A-Za-z0-9])")),      # of a role or a session
+    ("slack webhook", re.compile(r"hooks\.slack\.com/(?:services|workflows)/T[A-Za-z0-9]{6,}/[AB][A-Za-z0-9]{6,}/(?!X{16})[A-Za-z0-9/]{16,}")),
+    ("google api key", re.compile(r"(?<![A-Za-z0-9])AIza[A-Za-z0-9_-]{35}")),
+    ("google client secret", re.compile(r"GOCSPX-[A-Za-z0-9_-]{20,}")),
+    ("gitlab token", re.compile(r"(?<![A-Za-z0-9])gl(?:pat|oas|dt|rt|cbt|ptt|ft|imt|agent|soat|ffct)-(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{20,}")),
+    ("npm token", re.compile(r"(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36}")),
+    ("stripe live key", re.compile(r"(?<![A-Za-z0-9])(?:sk|rk)_live_[A-Za-z0-9]{16,}")),
+    ("anthropic key", re.compile(r"(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_-]{20,}")),
+    ("openai key", re.compile(r"(?<![A-Za-z0-9])sk-(?:(?:proj|svcacct|admin)-[A-Za-z0-9_-]{20,}|[A-Za-z0-9]{20}T3BlbkFJ[A-Za-z0-9]{20})")),
+    ("hugging face token", re.compile(r"(?<![A-Za-z0-9])hf_[A-Za-z0-9]{34}(?![A-Za-z0-9])")),
+    ("sendgrid key", re.compile(r"(?<![A-Za-z0-9])SG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{32,}")),
+    ("pypi token", re.compile(r"pypi-AgEIcHlwaS5vcmc[A-Za-z0-9_-]{40,}")),
+    ("docker hub token", re.compile(r"dckr_(?:pat|oat)_[A-Za-z0-9_-]{20,}")),
+    ("digitalocean token", re.compile(r"do[opr]_v1_[a-f0-9]{64}")),
+    ("vault token", re.compile(r"(?<![A-Za-z0-9])hv[sbr]\.(?=[A-Za-z_-]*\d)[A-Za-z0-9_-]{24,}")),
+    ("age secret key", re.compile(r"AGE-SECRET-KEY-1[A-Z0-9]{58}")),
+    ("azure storage key", re.compile(r"AccountKey=[A-Za-z0-9+/]{80,}")),
 ]
 
 # The assignment rule: a NAME holding one of these words in ANY case, then = or :, then a value of 16+ characters. The NAME may be
@@ -141,6 +174,10 @@ NOT_THE_SECRET_SUFFIX = ("file", "path", "url", "uri", "type", "name", "prefix",
                          "hash", "ttl", "expir", "polic", "endpoint", "provider", "claim", "header", "field", "count", "length",
                          "size", "param", "issuer", "audience", "scope", "mode", "enabled", "kind", "label", "version", "format",
                          "template", "service", "manager", "store", "cache", "location", "mapping")
+# The list is read by its beginnings, so a word that only begins like one of them (TOKEN_REFRESH, tokenCached) is judged by whole words: the
+# first after the keyword, or the last one of the name, is one of the list (or two of them in one word, or its plural).
+ABOUT_WORD = re.compile("(?:" + "|".join((*NOT_THE_SECRET_SUFFIX, "environment", "variable", "directory", "reference", "counter", "country", "model")) + ")+(?:s|es|ed|ation|ry|y|ies)?")
+WORDS = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+|\d+")
 # A value that stands for a secret instead of being one (the <...>, ${VAR} and [REDACTED] forms never reach VALUE: they do not start
 # with a value character).
 PLACEHOLDER_WORDS = ("change-me", "changeme", "change_me", "replace-me", "replace_me", "redact", "example", "placeholder",
@@ -310,13 +347,66 @@ def skip_quote(line, i):
     return i
 
 
+def about_a_secret(rest):
+    """Whether a name that goes on past the keyword with `rest` is about a secret instead of holding one."""
+    rest = rest.lstrip("_.-")
+    if not rest.lower().startswith(NOT_THE_SECRET_SUFFIX):
+        return False
+    words = WORDS.findall(rest)
+    return any(ABOUT_WORD.fullmatch(w.lower()) for w in (words[0], words[-1]))
+
+
+def drawn(segment):
+    """Whether a part of a path is no name: base64 drawn at random changes between capitals, small letters and digits all the time."""
+    kinds = ["d" if c.isdigit() else "u" if c.isupper() else "l" for c in segment if c.isalnum()]
+    changes = sum(a != b for a, b in zip(kinds, kinds[1:]))
+    return len(segment) >= 8 and "+" in segment or len(kinds) >= 10 and len(set(kinds)) == 3 and changes / (len(kinds) - 1) >= 0.45
+
+
 def stands_for_a_secret(value):
     low = value.lower()
     if any(word in low for word in PLACEHOLDER_WORDS):
         return True
-    if value.startswith("/") or ("/" in value and re.fullmatch(r"[a-z0-9_./-]+", value)):   # a file path or a Vault path
+    if value.startswith("/") and not any(drawn(s) for s in value.split("/")):   # a file path
+        return True
+    if "/" in value and re.fullmatch(r"[a-z0-9_./-]+", value):   # a file path or a Vault path
         return True
     return bool(re.fullmatch(r"[A-Z][A-Z0-9]*(_[A-Z0-9]+)+", value))                        # the NAME of an environment variable
+
+
+# A password with marks in it (!, #, $ and their like), 12 and more characters with a letter and a digit. The value is read up to its closing
+# quote; without quotes it ends at a blank, and only a settings file or a text is read so: in source code an unquoted value is code.
+MARK = re.compile(r"[!#$%^&*?~|=]")
+SETTINGS_FILE = re.compile(r"(^|/)[^/.]+$|\.(env|ya?ml|properties|conf|cfg|cnf|ini|toml|txt|json|xml|service|list|log|envrc)$|(^|/)\.?env(\.[^/]*)?$")
+# What has marks and is no password: a template, a URL, a version or a package, a moment, a hash sign before a name (a selector), a call, a
+# pattern, an alias or a tag of YAML, an entity of HTML, a path with a * or a #, an e-mail address.
+NO_PASSWORD = re.compile(r"""\$\{|\$\(|\{\{|<%|%\(|\#\{|@\{|\{[\w.:]*\}|%[sd]\b|%\w+%|://|\$[A-Z][A-Z0-9_]{2,}
+    |^[\^~<>=v\s]*\d+(?:\.\d+)+[\w.+-]*$|^(?:npm|workspace|git|github|file|link|catalog|patch|portal|sha\d+)[:-]
+    |^\d{4}-\d\d-\d\dT[\d:.]+|^[\#.][A-Za-z][\w-]*(?:[\#.>:~+][\w-]+)*$|^[\w.$-]+\(.*\)?$|\[[^\]]*-[^\]]*\]|\{\d+,?\d*\}|\\\\?[dwsbDWSB]|\(\?
+    |\\\.|\(\^|\$\||^[*&!][A-Za-z][\w-]*$|&\#?\w+;|^[a-z0-9_./*\#?=&@:-]*/[a-z0-9_./*\#?=&@:-]*$|^[\w.+-]+@[\w-]+\.[\w.-]+$""", re.X)
+CODE_MARKS = re.compile(r"=>|&&|\|\||==.|!=|->|::|\?\?|\?\.|^[=|&]")
+
+
+def password_with_marks(line, name_at, value_at, k, path):
+    """Whether the value at line[k] is a password with marks in it. value_at: where its quote stands (with the backslashes before it), or k."""
+    if value_at != k:
+        close = line[value_at:k]      # \\" closes what \\" opened
+        end = line.find(close, k)
+        while end > 0 and len(close) == 1 and line[end - 1] == "\\" and line[end - 2] != "\\":
+            end = line.find(close, end + 1)
+        value = line[k:end if end >= 0 else len(line)]
+    elif SETTINGS_FILE.search(path):
+        value = re.match(r"\S*", line[k:]).group()
+        if line[:name_at].endswith(("?", "&")):      # a parameter of a URL ends at the next one
+            value = value.split("&", 1)[0]
+        value = value.rstrip(",;)\"'")
+        if CODE_MARKS.search(value):
+            return False
+    else:
+        return False
+    value = value.removeprefix("{noop}")      # Spring's word for a password as it is
+    return (len(value) >= 12 and not re.search(r"\s", value) and bool(re.search(r"[A-Za-z]", value)) and bool(re.search(r"\d", value))
+            and bool(MARK.search(value)) and not NO_PASSWORD.search(value) and not any(word in value.lower() for word in PLACEHOLDER_WORDS))
 
 
 def assignment_hits(line, path):
@@ -326,7 +416,7 @@ def assignment_hits(line, path):
         j = end
         while j < len(line) and j - end < 64 and line[j] in NAME_CHARS:
             j += 1
-        if line[end:j].lstrip("_.-").lower().startswith(NOT_THE_SECRET_SUFFIX):
+        if about_a_secret(line[end:j]):
             continue
         k = skip_quote(line, j)
         closing_quote = k != j
@@ -348,22 +438,33 @@ def assignment_hits(line, path):
         k = skip_quote(line, k)
         quoted = k != value_at
         tight = tight and not quoted and value_at == after_sep   # ... and none after it
-        v = VALUE.match(line, k)
-        if not v or k in seen:
+        if k in seen:
             continue
-        value = v.group()
-        has_digit = any(c.isdigit() for c in value)
-        following = line[v.end():v.end() + 1]
-        if following == "(" or (following == "." and not has_digit) or stands_for_a_secret(value):
-            continue   # a call (getToken(..)), an identifier chain (Foo.class, a.b()), a placeholder, a path
+        name_at = m.start()
+        while name_at and line[name_at - 1] in NAME_CHARS:
+            name_at -= 1
         legacy = m.group() in LEGACY_NAMES and j == end and not closing_quote
-        if legacy and not quoted and following != "=" and (
-                (CODE_IDENTIFIER.fullmatch(value) and (tight or following == ")")) or (tight and line[v.end():v.end() + 2] == ":*")):
-            continue   # a contract function or a key pattern (token:DeclareNftCollection, token:nftrole:*), an identifier closing a ')'
-        if not legacy and (TEST_PATH.search(path) or not has_digit):
-            continue   # test data, or a code identifier or plain word: a random secret of 16+ characters nearly always carries a digit
-        seen.add(k)
-        yield "secret-looking assignment"
+        if plain_value(line, k, path, legacy, quoted, tight) or (not TEST_PATH.search(path) and password_with_marks(line, name_at, value_at, k, path)):
+            seen.add(k)
+            yield "secret-looking assignment"
+
+
+def plain_value(line, k, path, legacy, quoted, tight):
+    """Whether line[k] begins a secret of 16 and more letters, digits and the marks of base64."""
+    v = VALUE.match(line, k)
+    if not v:
+        return False
+    value = v.group()
+    has_digit = any(c.isdigit() for c in value)
+    following = line[v.end():v.end() + 1]
+    if following == "(" or (following == "." and not has_digit) or stands_for_a_secret(value):
+        return False   # a call (getToken(..)), an identifier chain (Foo.class, a.b()), a placeholder, a path
+    if legacy and not quoted and following != "=" and (
+            (CODE_IDENTIFIER.fullmatch(value) and (tight or following == ")")) or (tight and line[v.end():v.end() + 2] == ":*")):
+        return False   # a contract function or a key pattern (token:DeclareNftCollection, token:nftrole:*), an identifier closing a ')'
+    if not legacy and (TEST_PATH.search(path) or not has_digit):
+        return False   # test data, or a code identifier or plain word: a random secret of 16+ characters nearly always carries a digit
+    return True
 
 
 def line_hits(text, path):

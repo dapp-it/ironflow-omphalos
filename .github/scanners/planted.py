@@ -51,6 +51,9 @@ def pem(kind, body, width=64):
     return f"-----{'BEGIN'} {kind}-----\n{lines}\n-----{'END'} {kind}-----\n"
 
 
+MARKED = f"{drawn(6)}#{drawn(4)}!{drawn(5)}"
+
+
 def zipped(data, name="inside.txt"):
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
@@ -82,6 +85,58 @@ PLANTED = {
     f"{WORD}.png": (b"\x89PNG\0", "a private word in the file name ***.png"),
 }
 ALSO = ["aws access key id: the commit message:3", "a private word in the commit message"]
+
+# Names of files that hold a secret by what they are; each file holds nothing but an x.
+PATHS = (".env.production", "app.env.local", ".envrc", "id_ed25519", "deploy_id_ecdsa", "store.pfx", "release.keystore", "vault.kdbx", "putty.ppk", "AuthKey.p8",
+         "store.jceks", "store.bks", "service.keytab", ".netrc", ".pgpass", ".htpasswd", ".pypirc", ".vault-token", "terraform.tfstate", "terraform.tfstate.backup",
+         "kubeconfig", "prod.kubeconfig")
+# Token families by their first letters, which stand here in two pieces. family -> (the token, the label the scan prints)
+UP = "".join(c for c in base64.b32encode(os.urandom(20)).decode() if c.isalnum())[:16]
+FAMILIES = {
+    "sts": ("AS" + "IA" + UP, "aws access key id"),
+    "google": ("AI" + "za" + drawn(35), "google api key"),
+    "google-client": ("GOC" + "SPX-" + drawn(28), "google client secret"),
+    "gitlab": ("gl" + "pat-" + drawn(20), "gitlab token"),
+    "gitlab-runner": ("gl" + "rt-" + drawn(20), "gitlab token"),
+    "npm": ("np" + "m_" + drawn(36), "npm token"),
+    "stripe": ("sk" + "_live_" + drawn(24), "stripe live key"),
+    "slack-app": ("xa" + "pp-1-" + drawn(24), "slack token"),
+    "slack-config": ("xo" + "xe.xo" + "xp-1-" + drawn(24), "slack token"),
+    "slack-hook": ("hooks.slack" + ".com/services/T0" + drawn(8) + "/B0" + drawn(8) + "/" + drawn(24), "slack webhook"),
+    "anthropic": ("sk" + "-ant-api03-" + drawn(40), "anthropic key"),
+    "openai": ("sk" + "-proj-" + drawn(40), "openai key"),
+    "hugging-face": ("h" + "f_" + drawn(34), "hugging face token"),
+    "sendgrid": ("S" + "G." + drawn(22) + "." + drawn(43), "sendgrid key"),
+    "pypi": ("py" + "pi-AgEIcHlwaS5vcmc" + drawn(60), "pypi token"),
+    "docker": ("dckr" + "_pat_" + drawn(27), "docker hub token"),
+    "digitalocean": ("dop" + "_v1_" + os.urandom(32).hex(), "digitalocean token"),
+    "vault": ("hv" + "s." + drawn(28), "vault token"),
+    "age": ("AGE-SECRET" + "-KEY-1" + (UP * 4)[:58], "age secret key"),
+    "azure": ("Account" + "Key=" + base64.b64encode(os.urandom(64)).decode(), "azure storage key"),
+}
+# Assignments the rule on names must see: the line, in a file of that name.
+PASS, SECRET = "PASS" + "WORD", "SEC" + "RET"      # in two pieces, so that no line of this file is an assignment itself
+ASSIGNED = {
+    "refresh.yaml": "TOKEN" + f"_REFRESH={drawn(30)}\n",
+    "cached.txt": "tok" + f"enCached: {drawn(30)}\n",
+    "marks.txt": f"DB_{PASS}={MARKED}\n",
+    "marks.json": '{"db' + f'{PASS.title()}": "{MARKED}"}}\n',
+    "marks.properties": f"db.{PASS.lower()}={MARKED}\n",
+    "Marks.java": f'    static final String DB_{PASS} = "{MARKED}";\n',
+    "slash.txt": f"API_{SECRET}=/{drawn(12)}+{drawn(18)}\n",
+    "padded.txt": f"API_{SECRET}={drawn(13)}A==\n",
+    "noop.yaml": f"{PASS.lower()}: '{{noop}}{MARKED}'\n",
+}
+# What looks like one of those and is none. It lies in the clean range.
+HARMLESS_PATHS = (".env.example", "app.env.template", "grid_ecdsa.txt", "keystore.md", "environment.txt", "state.tf")
+HARMLESS = "\n".join((
+    PASS.lower() + ": ${DB_1_VALUE:-none!}", PASS.lower() + ": '{{ vault_db_1_value! }}'", "token" + "Url=https://id.example.invalid/realms/r1?x=1#2",
+    '"json' + 'webtoken-x": "^9.10.12-beta.1",', "token" + 'Pattern = "^[A-Za-z0-9]{8,}$"', PASS.lower() + 'Input = "#login-form1_field"',
+    "token" + 'IssuedAt: "2026-01-01T00:00:00+00:00"', "secret" + " = compute(a1, b2)!!.value", "SECRET" + r"_NAMES='(^|/)x1/|\.env$|\.key$'", "token" + 'Color: "rgba(12,34,56,0.5)"',
+    PASS.lower() + ": 'who1@mail.example.invalid'", "https://x.example.invalid/?token" + "=abc&id=1234567890&x=y#z", "SECRET" + "_FILE=/run/secrets/the-1st-file",
+    "secret" + ": /var/run/secrets/tokens2/v1", "TOKEN" + "_REF=vault:kv/data/app#token1", "ASIA" + "PACIFICREGION", "np" + "m_config_registry", "gl" + "pat-example",
+    PASS.lower() + ": *default_value_1", PASS.lower() + ' = "change-me-1!#"', PASS + "_RULES = 'at least 12 characters, 1 digit!'"
+)) + "\n"
 
 # The local secret values, one of every form a file of the folder can hold them in. name of the file in the folder -> (its bytes, what of it
 # is published, what the scan must say: the file and the key it stands under, never the value). Every value is drawn anew each run.
@@ -183,6 +238,9 @@ def main(script):
         git("commit", "-q", "-m", "start")
         git("tag", "start")
         put("a.txt", b"hello\na harmless line\n" + PUBLISHED_PLAIN.encode())
+        put("harmless.yaml", HARMLESS.encode())
+        for name in HARMLESS_PATHS:
+            put(name, b"x\n")
         put("b.bin", b"\0\x01 nothing here\n")
         put("c.zip", zipped("nothing here"))
         git("add", "-A")
@@ -193,9 +251,15 @@ def main(script):
         for name, (_, shown, _) in FORMS.items():
             put(f"form-{name}", shown if isinstance(shown, bytes) else f"a\n{shown}\n".encode())
         put("form-linked", f"{V['linked']}\n".encode())
+        for name in PATHS:
+            put(name, b"x\n")
+        for name, (token, _) in FAMILIES.items():
+            put(f"family-{name}", f"it is {token} here\n".encode())
+        for name, line in ASSIGNED.items():
+            put(name, line.encode())
         git("add", "-A")
         git("commit", "-q", "-m", f"planted\n\n{KEY} {WORD}")
-        git("rm", "-q", *PLANTED, "form-linked", *(f"form-{name}" for name in FORMS))      # gone again: only who reads every commit sees them
+        git("rm", "-q", *PLANTED, "form-linked", *(f"form-{name}" for name in FORMS), *PATHS, *(f"family-{name}" for name in FAMILIES), *ASSIGNED)      # gone again: only who reads every commit sees them
         git("commit", "-q", "-m", "gone")
         git("replace", "HEAD~1", "clean")      # git shows another commit here than a push sends: every plant is behind it
 
@@ -213,9 +277,11 @@ def main(script):
                 f.write(data)
         os.symlink(os.path.join(t, "nowhere"), os.path.join(shut, "in", "gone.env"))
         refused = scan("start..clean", shut)
-    expected = [*(says for _, says in PLANTED.values()), *ALSO, *(says for _, _, says in FORMS.values()), "linked/far.env: FAR_TOKEN"]
+    expected = [*(says for _, says in PLANTED.values()), *ALSO, *(says for _, _, says in FORMS.values()), "linked/far.env: FAR_TOKEN",
+                *(f"\n{name}\n" for name in PATHS), *(f"{label}: family-{name}:1" for name, (_, label) in FAMILIES.items()),
+                *(f"secret-looking assignment: {name}:1" for name in ASSIGNED)]
     missed = [says for says in expected if says not in dirty.stdout]
-    wrong = [f"it does not see a planted mistake: {one.replace(WORD, '***')}" for one in missed]
+    wrong = [f"it does not see a planted mistake: {one.replace(WORD, '***').strip()}" for one in missed]
     if dirty.returncode != 1:
         wrong.append(f"it ended with {dirty.returncode} over planted mistakes, not with 1")
     if clean.returncode != 0:
@@ -225,11 +291,13 @@ def main(script):
             wrong.append(f"it does not name a file of the local values it cannot read: {name}")
     if refused.returncode != 2:
         wrong.append(f"it ended with {refused.returncode} over local values it cannot read, not with 2")
-    told = [v for v in (VALUE, *V.values(), PHRASE, MARKS, SHORT, SLASH, INURL) if v in dirty.stdout + dirty.stderr + refused.stdout]
+    told = [v for v in (VALUE, *V.values(), PHRASE, MARKS, SHORT, SLASH, INURL, MARKED, *(token for token, _ in FAMILIES.values())) if v in dirty.stdout + dirty.stderr + refused.stdout]
     if told:
         wrong.append(f"it printed {len(told)} value(s)")
     for one in wrong:
         print(f"   {one}")
+    if clean.returncode != 0:      # nothing in that range is a secret, so what it names can be shown
+        wrong += [f"the clean range: {line.strip()}" for line in clean.stdout.splitlines() if ".txt:" in line or ".yaml:" in line or line in HARMLESS_PATHS]
     for out in {(dirty.stderr if missed or dirty.returncode != 1 else "").strip()[-600:], (clean.stderr if clean.returncode else "").strip()[-600:]} - {""}:
         print(f"   it said: {out}")
     print(f"the scan tested itself first: {len(expected) - len(missed)} of {len(expected)} planted mistakes found, a clean range is {'clean' if clean.returncode == 0 else 'NOT clean'}")
