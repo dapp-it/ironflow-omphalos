@@ -53,9 +53,9 @@
 
     <properties>
         <!-- THE RELEASE VERSION, ONCE. Every pom of this repository names its parent as ${revision} and carries no version of
-             its own; flatten-maven-plugin (below) writes the number into the poms Maven installs, so a consumer reads 2.1.0
+             its own; flatten-maven-plugin (below) writes the number into the poms Maven installs, so a consumer reads 2.1.1
              and not an unresolved reference. A release is this one line. -->
-        <revision>2.1.0</revision>
+        <revision>2.1.1</revision>
         <!-- The version of this repository's artifacts as a consumer's build reads it: the profile iron-open-guards below
              names the kit by it. In the installed pom it is the number (flatten resolves ${revision} wherever it stands),
              so a consumer's own revision never changes it. -->

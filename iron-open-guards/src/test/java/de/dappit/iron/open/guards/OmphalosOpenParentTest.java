@@ -61,7 +61,7 @@ class OmphalosOpenParentTest {
         assertThat(Licences.effective(root.resolve("pom.xml"), root, List.of())).isEqualTo(Licences.OPEN);
         assertThat(Poms.text(project, "groupId")).isEqualTo("de.dappit");
         assertThat(Poms.text(project, "version")).isEqualTo("${revision}");
-        assertThat(Poms.text(properties, "revision")).as("SemVer, first release 2.1.0").matches("\\d+\\.\\d+\\.\\d+");
+        assertThat(Poms.text(properties, "revision")).as("SemVer").matches("\\d+\\.\\d+\\.\\d+");
         assertThat(Poms.text(properties, "iron-open.version")).isEqualTo("${revision}");
         assertThat(Poms.text(properties, "java.version")).isEqualTo("25");
         for (String module : MODULES) {
@@ -145,7 +145,7 @@ class OmphalosOpenParentTest {
                 + "<version>${netflix-dgs.version}</version><type>pom</type><scope>import</scope></dependency>";
         List<String> plants = List.of(
                 real.replace("<dependencyManagement>\n        <dependencies>", "<dependencyManagement>\n        <dependencies>" + dgs),
-                real.replace("<revision>2.1.0</revision>", "<revision>2.1.0</revision><iron.licence.busl.name>x</iron.licence.busl.name>"),
+                real.replace("</revision>", "</revision><iron.licence.busl.name>x</iron.licence.busl.name>"),
                 real.replace("<module>iron-open-guards</module>", "<module>iron-open-guards</module><module>iron-enterprise</module>"));
         List<String> seen = new ArrayList<>();
         for (int i = 0; i < plants.size(); i++) {
