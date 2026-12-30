@@ -23,9 +23,9 @@ import org.junit.jupiter.api.io.TempDir;
  * does: dappit.de is ours, and dappit.com belongs to somebody else. A package can never be renamed after a release without
  * breaking everyone who imports it, so a wrong one is refused before the first.
  *
- * <p>Read is the package each source declares, the tests' too: what stands in a comment or in a text is no package. A resource
- * that lies in a package's folder ({@code src/main/resources/com/dappit/...}) is found by that name on the class path, so its
- * folder is held to the same rule.
+ * <p>Read is the package each source declares, the tests' too, and the module a {@code module-info.java} declares: what stands in a
+ * comment or in a text is no package. A resource that lies in a package's folder ({@code src/main/resources/com/dappit/...}) is
+ * found by that name on the class path, so its folder is held to the same rule.
  *
  * <p>The name says whose a package is, not that it is open: Iron-Flow's main repository, which holds the enterprise edition, names its
  * packages the same way. So a jar on the test class path that holds a package of ours must be an artifact of the list of the open
@@ -39,9 +39,17 @@ class PackageNameGuardTest {
     /** The domain that is not ours: a resource folder under it is refused. */
     private static final String THEIRS = "com/dappit/";
 
-    /** What may stand before the declaration: white space, comments, and the annotations of a package-info. */
-    private static final Pattern DECLARED = Pattern.compile(
-            "\\A\\uFEFF?(?:\\s++|//[^\\n]*+|/\\*(?s:.*?)\\*/|@[\\w.]++(?:\\s*+\\([^)]*+\\))?)*+package\\s++([\\w.]++)\\s*+;");
+    private static final String WORD = "\\p{javaJavaIdentifierPart}++";
+    private static final String NAME = WORD + "(?:\\s*+\\.\\s*+" + WORD + ")*+";
+
+    /** The declaration of a package, and of the module a module-info.java declares in its place. */
+    private static final Pattern PACKAGE = Pattern.compile("package\\s++(" + NAME + ")\\s*+;");
+    private static final Pattern MODULE = Pattern.compile("(?:open\\s++)?module\\s++(" + NAME + ")\\s*+\\{");
+
+    /** What may stand before it: white space, a module's imports, and annotations; what is in an annotation's brackets is skipped by hand. */
+    private static final Pattern BLANK = Pattern.compile("\\uFEFF?\\s*+");
+    private static final Pattern IMPORT = Pattern.compile("import\\s[^;]*+;\\s*+");
+    private static final Pattern ANNOTATION = Pattern.compile("@\\s*+" + NAME + "\\s*+");
 
     private static final Pattern RESOURCE = Pattern.compile("(?:^|/)src/[^/]+/resources/" + THEIRS);
 
@@ -67,18 +75,50 @@ class PackageNameGuardTest {
     static List<String> faults(Path root) throws IOException {
         List<String> faults = new ArrayList<>();
         for (Path source : Repository.javaSources(root)) {
-            Matcher declared = DECLARED.matcher(Files.readString(source));
+            String kind = source.endsWith("module-info.java") ? "module" : "package";
+            String declared = declared(Files.readString(source), kind.equals("module"));
             String rel = Repository.relative(root, source);
-            if (!declared.find()) {
-                faults.add(rel + ": declares no package");
-            } else if (!declared.group(1).equals(OURS) && !declared.group(1).startsWith(OURS + ".")) {
-                faults.add(rel + ": package " + declared.group(1) + " is not in " + OURS);
+            if (declared == null) {
+                faults.add(rel + ": declares no " + kind);
+            } else if (!declared.equals(OURS) && !declared.startsWith(OURS + ".")) {
+                faults.add(rel + ": " + kind + " " + declared + " is not in " + OURS);
             }
         }
         for (Path resource : Repository.files(root, p -> RESOURCE.matcher(Repository.relative(root, p)).find())) {
             faults.add(Repository.relative(root, resource) + ": lies in the folder of a package that is not in " + OURS);
         }
         return faults;
+    }
+
+    /** The name of the package, or of the module, a source declares; null when it declares none. */
+    private static String declared(String source, boolean module) {
+        String code = JavaSource.code(source); // no comment and no text is left in it, so a bracket is a bracket
+        Matcher at = BLANK.matcher(code);
+        int from = at.lookingAt() ? at.end() : 0;
+        while (true) {
+            if (module && at.usePattern(IMPORT).region(from, code.length()).lookingAt()) {
+                from = at.end();
+            } else if (at.usePattern(ANNOTATION).region(from, code.length()).lookingAt()) {
+                from = afterBrackets(code, at.end());
+            } else {
+                boolean found = at.usePattern(module ? MODULE : PACKAGE).region(from, code.length()).lookingAt();
+                return found ? at.group(1).replaceAll("\\s", "") : null;
+            }
+        }
+    }
+
+    /** Where the code goes on after the round brackets that open at {@code from}, and after the white space behind them; none open: from. */
+    private static int afterBrackets(String code, int from) {
+        int open = 0;
+        for (int i = from; i < code.length(); i++) {
+            char c = code.charAt(i);
+            open += c == '(' ? 1 : c == ')' ? -1 : 0;
+            if (open <= 0) {
+                Matcher blank = BLANK.matcher(code).region(open == 0 && c == ')' ? i + 1 : i, code.length());
+                return blank.lookingAt() ? blank.end() : i;
+            }
+        }
+        return code.length();
     }
 
     /** What was read of the class path and what was refused. */
@@ -131,6 +171,49 @@ class PackageNameGuardTest {
         source("src/main/resources/de/dappit/iron/a/words.txt", "com.dappit\n");
 
         assertThat(faults(root)).isEmpty();
+    }
+
+    /** The arguments of an annotation are read to their own end: one may hold another, and a text may hold a parenthesis. */
+    @Test
+    void whatAnAnnotationSaysBeforeThePackageIsSkippedWhole() throws IOException {
+        for (String before : List.of("@Def(info = @Info(title = \"x\"))", "@Generated(\"by (somebody) else\")", "@A(')') @B({@C(1), @C(2)})",
+                "@A(\"\"\"\n  ) package com.dappit.b;\n  \"\"\")", "@a . b . C (/* ) */ 1)", "@A(// )\n 1)")) {
+            source("src/main/java/package-info.java", before + "\npackage de.dappit.iron.a;\n");
+            assertThat(faults(root)).as(before).isEmpty();
+
+            source("src/main/java/package-info.java", before + "\npackage com.dappit.iron.a;\n");
+            assertThat(faults(root)).as(before).containsExactly("src/main/java/package-info.java: package com.dappit.iron.a is not in de.dappit");
+        }
+
+        source("src/main/java/package-info.java", "@A((1)\npackage de.dappit.iron.a;\n");
+        assertThat(faults(root)).as("an annotation that never ends").containsExactly("src/main/java/package-info.java: declares no package");
+
+        source("src/main/java/package-info.java", "package de /* x */ . dappit\n. prüfung ;\n");
+        assertThat(faults(root)).as("a name in pieces, with a letter of its own").isEmpty();
+    }
+
+    /** A module descriptor declares a module and no package: its name is held to the same rule. */
+    @Test
+    void aModuleIsNamedAfterADomainOfOursToo() throws IOException {
+        String file = "src/main/java/module-info.java";
+        for (String before : List.of("", "// module com.dappit.b {}\n", "import de.dappit.iron.a.Marked;\n@Marked(\"module com.dappit.b {}\")\nopen ",
+                "/** Words. */\n@Deprecated(since = \"1\")\n")) {
+            source(file, before + "module de.dappit.iron.a {\n    requires java.base;\n}\n");
+            assertThat(faults(root)).as(before).isEmpty();
+
+            source(file, before + "module com.dappit.iron.a {\n    exports de.dappit.iron.a;\n}\n");
+            assertThat(faults(root)).as(before).containsExactly(file + ": module com.dappit.iron.a is not in de.dappit");
+        }
+
+        source(file, "module de.dappitx.a {}\n");
+        assertThat(faults(root)).containsExactly(file + ": module de.dappitx.a is not in de.dappit");
+
+        source(file, "package de.dappit.a;\nclass A {}\n");
+        assertThat(faults(root)).containsExactly(file + ": declares no module");
+
+        source(file, "");
+        source("src/main/java/A.java", "module de.dappit.a {}\n");
+        assertThat(faults(root)).containsExactly("src/main/java/A.java: declares no package", file + ": declares no module");
     }
 
     @Test
