@@ -7,6 +7,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
@@ -14,7 +15,7 @@ import java.util.regex.Pattern;
 /**
  * The artifacts of our own group that an open repository may name or resolve. The group alone tells nothing: Iron-Flow's main
  * repository, which holds the enterprise edition, builds under {@code de.dappit} too. So the open ones stand on a list, and
- * every other artifact of the group is refused, one nobody thought of too.
+ * every other artifact of the group is refused, one nobody thought of too. A repository's own modules need no entry: its poms name them.
  *
  * <p>The list knows names, not versions: a module of the main repository that has the name of an open library is told from it
  * by its version alone, which is the main repository's to keep apart.
@@ -37,6 +38,13 @@ final class OpenArtifacts {
         try (InputStream list = OpenArtifacts.class.getResourceAsStream(LIST)) {
             return read(list);
         }
+    }
+
+    /** The list, and the repository's own modules as "group:artifact" ({@link OwnModules}): what a pom or a jar of ours may be here. */
+    static Set<String> all(Path root) throws IOException {
+        Set<String> out = new TreeSet<>(all());
+        out.addAll(OwnModules.of(root));
+        return out;
     }
 
     static Set<String> read(InputStream list) throws IOException {
@@ -78,12 +86,12 @@ final class OpenArtifacts {
         return group.equals(root) || group.startsWith(root + ".");
     }
 
-    /** Why an artifact of ours may not stand here, or null when it is an open one. */
+    /** Why an artifact of ours may not stand here, or null when it is an open one, or a module of this repository. */
     static String refusal(String group, String artifact, Set<String> open) {
         if (former(group)) {
             return "is of the Iron-Flow main repository's build";
         }
-        return group.equals(GROUP) && artifact != null && open.contains(artifact) ? null
-                : "is not on the list of the open artifacts (" + LIST + " of iron-open-guards)";
+        return artifact != null && (group.equals(GROUP) && open.contains(artifact) || open.contains(group + ":" + artifact)) ? null
+                : "is not on the list of the open artifacts (" + LIST + " of iron-open-guards), and no pom of this repository builds it";
     }
 }

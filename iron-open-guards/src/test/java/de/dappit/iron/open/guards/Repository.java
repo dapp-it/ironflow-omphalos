@@ -120,7 +120,12 @@ final class Repository {
         String name = dir.getFileName().toString();
         String beside = OUTPUT.get(name);
         return name.equals(".git") || beside != null && Files.isRegularFile(dir.resolveSibling(beside))
-                && !SOURCES.matcher(relative(root, dir.getParent())).find();
+                && !inSources(relative(root, dir.getParent()));
+    }
+
+    /** Whether a repository-relative path lies in a folder of sources or resources. */
+    static boolean inSources(String relative) {
+        return SOURCES.matcher(relative).find();
     }
 
     /** A repository-relative path with forward slashes, for messages and patterns. */

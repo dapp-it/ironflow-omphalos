@@ -27,7 +27,9 @@ import org.w3c.dom.Element;
  *       {@code com.dappit}, the group the Iron-Flow main repository, which holds that edition, built under before.</li>
  *   <li>An artifact of {@code de.dappit} only when it stands on the list of the open ones ({@link OpenArtifacts}), wherever the pom
  *       names it: a parent, a dependency of any scope and type, a managed one, a plugin, a profile, a setting that writes its
- *       coordinates in one line. A group is written out, never a property, so that a reader sees whose the artifact is.</li>
+ *       coordinates in one line. The repository's own modules need no entry: its own poms name them ({@link OwnModules}). An
+ *       {@code <exclusion>} may name any artifact, because it keeps it out. A group is written out, never a property, so that a
+ *       reader sees whose the artifact is.</li>
  *   <li>The DGS platform import stands in {@code iron-open-dgs-bom} alone. A pom names {@code com.netflix.graphql.dgs} or the
  *       Netflix candidates repository only when it is that BOM or imports it: everybody else neither needs DGS nor asks that
  *       repository for anything.</li>
@@ -57,7 +59,7 @@ class OpenPomGuardTest {
     /** Every rule above, over these poms; each fault names the pom and the element. */
     static List<String> faults(Path root, List<Path> poms) throws IOException {
         List<String> out = new ArrayList<>();
-        Set<String> open = OpenArtifacts.all();
+        Set<String> open = OpenArtifacts.all(root);
         for (Path file : poms) {
             Poms.Pom pom = Poms.read(file);
             String rel = Repository.relative(root, file);
@@ -82,6 +84,9 @@ class OpenPomGuardTest {
             for (Element group : Poms.descendants(project, "groupId")) {
                 Element holder = (Element) group.getParentNode();
                 String value = group.getTextContent().trim();
+                if (keepsOut(holder)) {
+                    continue;
+                }
                 String at = rel + ": " + Poms.where(holder) + " " + Poms.coordinates(holder);
                 if (value.contains("${")) {
                     out.add(at + " names its group by a property; write the group out");
@@ -108,7 +113,7 @@ class OpenPomGuardTest {
             boolean dgsUser = dgsBom || importsDgsBom(project);
             for (Element group : Poms.descendants(project, "groupId")) {
                 Element holder = (Element) group.getParentNode();
-                if (!DGS_GROUP.equals(group.getTextContent().trim())) {
+                if (!DGS_GROUP.equals(group.getTextContent().trim()) || keepsOut(holder)) {
                     continue;
                 }
                 if (DGS_PLATFORM.equals(Poms.text(holder, "artifactId")) && !dgsBom) {
@@ -129,6 +134,11 @@ class OpenPomGuardTest {
             }
         }
         return out;
+    }
+
+    /** Whether this is an {@code <exclusion>} of a dependency: it keeps the artifact it names out, so naming it brings nothing in. */
+    private static boolean keepsOut(Element holder) {
+        return holder.getTagName().equals("exclusion") && Poms.where(holder).endsWith("dependency/exclusions/exclusion");
     }
 
     /** Whether the pom imports de.dappit:iron-open-dgs-bom in its dependencyManagement. */
@@ -228,6 +238,56 @@ class OpenPomGuardTest {
                 + "<artifactId>iron-common-dto</artifactId><scope>test</scope></dependency></dependencies><build><plugins><plugin>"
                 + "<artifactId>p</artifactId><configuration><scan>de.dappit:iron-open-guards:test-jar:tests</scan></configuration>"
                 + "</plugin></plugins></build>")).isEmpty();
+    }
+
+    /** A repository's own modules are told by its own poms: the list is for what comes from elsewhere. */
+    @Test
+    void aRepositorysOwnModulesNeedNoEntryOnTheList() throws IOException {
+        Path root = tmp.resolve("suite");
+        String own = "<groupId>de.dappit</groupId><artifactId>suite-lib</artifactId>";
+        Planted.pom(root, "<groupId>de.dappit</groupId><artifactId>suite</artifactId><version>1</version><modules><module>lib</module><module>svc</module></modules>"
+                + "<dependencyManagement><dependencies><dependency>" + own + "<version>1</version></dependency></dependencies></dependencyManagement>");
+        Planted.pom(root.resolve("lib"), Planted.parentInRepo("de.dappit", "suite") + "<artifactId>suite-lib</artifactId>");
+        Planted.pom(root.resolve("below"), Planted.parentInRepo("de.dappit", "suite") + "<groupId>de.dappit.suite</groupId><artifactId>below</artifactId>");
+        Planted.pom(root.resolve("svc"), Planted.parentInRepo("de.dappit", "suite") + "<artifactId>suite-svc</artifactId><dependencies><dependency>" + own
+                + "</dependency><dependency>" + own + "<type>test-jar</type><scope>test</scope></dependency><dependency><groupId>de.dappit.suite</groupId>"
+                + "<artifactId>below</artifactId></dependency></dependencies><build><plugins><plugin><artifactId>p</artifactId><configuration><scan>"
+                + "de.dappit:suite-lib:test-jar:tests</scan></configuration></plugin></plugins></build>");
+        assertThat(faults(root, Repository.poms(root))).isEmpty();
+
+        Planted.pom(root.resolve("other"), Planted.parentInRepo("de.dappit", "suite") + "<artifactId>other</artifactId><dependencies><dependency>" + INTERNAL
+                + "</dependency><dependency><groupId>de.dappit</groupId><artifactId>below</artifactId></dependency></dependencies>");
+        for (String planted : List.of("lib/src/test/resources/x", "lib/src/main/java/x", "lib/src/it/x")) {
+            Planted.pom(root.resolve(planted), "<groupId>de.dappit</groupId><artifactId>iron-auth</artifactId><version>1</version>");
+        }
+        assertThat(faults(root, Repository.poms(root))).as("another artifact, a name in another group, and a pom that is a file of a test")
+                .satisfiesExactly(
+                        one -> assertThat(one).startsWith("other/pom.xml: dependencies/dependency de.dappit:iron-auth is not on the list"),
+                        one -> assertThat(one).startsWith("other/pom.xml: dependencies/dependency de.dappit:below is not on the list"));
+    }
+
+    @Test
+    void aModuleOfTheFormerGroupIsRefusedInItsOwnRepositoryToo() throws IOException {
+        Path root = tmp.resolve("former");
+        Planted.pom(root, "<groupId>com.dappit</groupId><artifactId>suite</artifactId><version>1</version>");
+        Planted.pom(root.resolve("lib"), Planted.parentInRepo("com.dappit", "suite") + "<artifactId>lib</artifactId>");
+
+        assertThat(faults(root, Repository.poms(root))).hasSize(2).allMatch(f -> f.contains("com.dappit:suite is of the Iron-Flow main repository's build"));
+    }
+
+    /** An exclusion keeps an artifact out: it is the one place where a pom may name one it must not have. */
+    @Test
+    void anExclusionMayNameWhatItKeepsOut() throws IOException {
+        for (String out : List.of(INTERNAL, "<groupId>com.dappit</groupId><artifactId>iron-auth</artifactId>",
+                "<groupId>" + DGS_GROUP + "</groupId><artifactId>graphql-dgs</artifactId>", "<groupId>de.dappit</groupId><artifactId>*</artifactId>")) {
+            String exclusions = "<exclusions><exclusion>" + out + "</exclusion></exclusions>";
+            assertThat(judge("lib", "<dependencies><dependency><groupId>g</groupId><artifactId>a</artifactId>" + exclusions + "</dependency></dependencies>"))
+                    .as(out).isEmpty();
+            assertThat(judge("lib", "<dependencies><dependency>" + INTERNAL + exclusions + "</dependency></dependencies>")).as("what it stands in is judged")
+                    .singleElement().asString().contains("dependencies/dependency de.dappit:iron-auth is not on the list");
+            assertThat(judge("lib", "<build><plugins><plugin><artifactId>p</artifactId><configuration>" + exclusions + "</configuration></plugin></plugins></build>"))
+                    .as("a plugin's setting of that name is no exclusion of Maven's").hasSize(1);
+        }
     }
 
     @Test

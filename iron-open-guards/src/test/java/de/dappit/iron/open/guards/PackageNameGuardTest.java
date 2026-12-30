@@ -29,7 +29,7 @@ import org.junit.jupiter.api.io.TempDir;
  *
  * <p>The name says whose a package is, not that it is open: Iron-Flow's main repository, which holds the enterprise edition, names its
  * packages the same way. So a jar on the test class path that holds a package of ours must be an artifact of the list of the open
- * ones ({@link OpenArtifacts}), under whatever coordinates it was installed. A source that somebody copied from there into this
+ * ones ({@link OpenArtifacts}), under whatever coordinates it was installed, or one a module of this repository packed. A source that somebody copied from there into this
  * repository is not found here: its package is one of ours.
  */
 class PackageNameGuardTest {
@@ -58,7 +58,7 @@ class PackageNameGuardTest {
 
     @Test
     void everyJarWithAPackageOfOursIsAnOpenArtifact() throws IOException {
-        Jars jars = jars(Repository.testClassPath(), OpenArtifacts.all());
+        Jars jars = jars(Repository.testClassPath(), OpenArtifacts.all(Repository.root()), Repository.root());
 
         assertThat(jars.read()).as("jars read (JUnit's among them)").isPositive();
         assertThat(jars.faults()).as("jars on the test class path with a package of ours that are not open artifacts").isEmpty();
@@ -125,7 +125,7 @@ class PackageNameGuardTest {
     record Jars(int read, List<String> faults) {
     }
 
-    static Jars jars(List<String> classPath, Set<String> open) throws IOException {
+    static Jars jars(List<String> classPath, Set<String> open, Path root) throws IOException {
         List<String> faults = new ArrayList<>();
         int read = 0;
         for (String entry : classPath) {
@@ -145,8 +145,9 @@ class PackageNameGuardTest {
                 continue;
             }
             LicenceDirectionGuardTest.Installed found = LicenceDirectionGuardTest.installed(jar);
-            String refusal = found == null ? "it lies in no Maven repository layout, so it is no artifact of the list of the open ones"
-                    : OpenArtifacts.refusal(found.group(), found.artifact(), open);
+            String refusal = found != null ? OpenArtifacts.refusal(found.group(), found.artifact(), open)
+                    : OwnModules.builder(root, jar) != null ? null // this build has just packed it, and its sources are read above
+                    : "it lies in no Maven repository layout, so it is no artifact of the list of the open ones";
             if (refusal != null) {
                 faults.add(jar + ": holds " + held.get(0) + ", and " + (found == null ? "" : found.group() + ":" + found.artifact() + " ") + refusal);
             } else {
@@ -273,13 +274,31 @@ class PackageNameGuardTest {
         Path broken = Planted.write(root.resolve("libs/broken.jar"), "no jar");
 
         assertThat(jars(List.of(internal.toString(), renamed.toString(), former.toString(), loose.toString(), broken.toString()),
-                OpenArtifacts.all()).faults()).satisfiesExactly(
+                OpenArtifacts.all(), root).faults()).satisfiesExactly(
                         one -> assertThat(one).isEqualTo(internal + ": holds de/dappit/iron/auth/A.class, and de.dappit:iron-auth is not on the list"
-                                + " of the open artifacts (open-artifacts.txt of iron-open-guards)"),
+                                + " of the open artifacts (open-artifacts.txt of iron-open-guards), and no pom of this repository builds it"),
                         one -> assertThat(one).contains("holds META-INF/versions/25/de/dappit/iron/auth/A.class, and org.example:lib is not on"),
                         one -> assertThat(one).contains("holds com/dappit/iron/dto/Dto.class, a package that is not in de.dappit"),
                         one -> assertThat(one).contains("libs/thing.zip: holds de/dappit/iron/auth/A.class, and it lies in no Maven repository layout"),
                         one -> assertThat(one).contains("libs/broken.jar: cannot be read"));
+    }
+
+    /** Maven hands a module the jar another module of the same build has just packed: it lies beside that module's pom. */
+    @Test
+    void aJarThisRepositoryBuiltItselfPasses() throws IOException {
+        Planted.pom(root, "<groupId>de.dappit</groupId><artifactId>suite</artifactId><version>1</version>");
+        Planted.pom(root.resolve("lib"), Planted.parentInRepo("de.dappit", "suite") + "<artifactId>suite-lib</artifactId>");
+        Path main = Planted.zip(root.resolve("lib/target/suite-lib-1.jar"), "de/dappit/lib/A.class");
+        Path tests = Planted.zip(root.resolve("lib/target/suite-lib-1-tests.jar"), "de/dappit/lib/ATest.class");
+        assertThat(jars(List.of(main.toString(), tests.toString()), OpenArtifacts.all(root), root)).isEqualTo(new Jars(2, List.of()));
+
+        Path former = Planted.zip(root.resolve("lib/target/suite-lib-2.jar"), "com/dappit/lib/A.class");
+        Path other = Planted.zip(root.resolve("lib/target/iron-auth-2.1.0.jar"), "de/dappit/iron/auth/A.class");
+        Path below = Planted.zip(root.resolve("lib/target/x/suite-lib-1.jar"), "de/dappit/iron/auth/A.class");
+        Path loose = Planted.zip(root.resolve("lib/suite-lib-1.jar"), "de/dappit/iron/auth/A.class");
+        Path nobodys = Planted.zip(root.resolve("tools/target/suite-lib-1.jar"), "de/dappit/iron/auth/A.class");
+        assertThat(jars(List.of(former.toString(), other.toString(), below.toString(), loose.toString(), nobodys.toString()), OpenArtifacts.all(root), root).faults())
+                .hasSize(5).allMatch(f -> f.contains("it lies in no Maven repository layout") || f.contains("suite-lib-2.jar: holds com/dappit/lib/A.class, a package"));
     }
 
     @Test
@@ -287,7 +306,7 @@ class PackageNameGuardTest {
         Path open = Planted.jarOf(root, "de.dappit", "iron-common-dto", "2.1.0", "de/dappit/iron/dto/Dto.class");
         Path third = Planted.jarOf(root, "org.example", "lib", "1", "org/example/de.dappit/A.class");
 
-        assertThat(jars(List.of(open.toString(), third.toString(), root.toString()), OpenArtifacts.all())).isEqualTo(new Jars(2, List.of()));
+        assertThat(jars(List.of(open.toString(), third.toString(), root.toString()), OpenArtifacts.all(), root)).isEqualTo(new Jars(2, List.of()));
     }
 
     private void source(String rel, String text) throws IOException {
