@@ -24,7 +24,8 @@
 #   1. secret-looking paths: secrets/, .env, keys, keystores, and the word "credentials" in a file's basename unless the file is source;
 #   2. secret-looking patterns: token families, private keys, and assignments to a NAME holding token|secret|password|passwd|api_key|
 #      private_key|credential in any case (env, JSON, escaped JSON);
-#   3. every value held in the folder of the local secret values;
+#   3. every value held in the folder of the local secret values (local_values.py, beside this file, reads them; a file of that folder it
+#      cannot read is named, and the scan is refused);
 #   4. the private words.
 # It prints counts and masked locations, never a value and never a word. A packed file this machine cannot look into is named with its
 # blob: the scan says nothing about what is in it, and is not clean until a person who read it names that blob in WQ_SCAN_READ.
@@ -452,93 +453,8 @@ if (( pattern_rc == 2 )); then echo; echo "SCAN REFUSED: the pattern check did n
 echo "== local secret values"
 values_rc=0
 if [[ -n "$CI" ]]; then echo "local secret values not checked here (WQ_SCAN_CI=1): they lie on the machine only; its pre-push hook checks them"; else
-HERE="$HERE" RANGE="$R" SECRETS_DIR="$SECRETS" python3 -I - <<'EOF' || values_rc=$?
-import json, os, pathlib, re, sys
-
-sys.path.insert(0, os.environ["HERE"])
-from range_lines import added, messages, names, packed
-
-root = pathlib.Path(os.environ["SECRETS_DIR"])
-src = {}
-keys_of = {}  # value -> {(its env key, or None for a bare line, file name)}; PEM lines get none
-if root.is_dir():
-    for f in root.rglob("*"):
-        if not f.is_file() or f.stat().st_size > 200_000 or f.suffix == ".p12":
-            continue
-        text = f.read_text(errors="ignore")
-        if "-----BEGIN" in text:
-            for block in re.findall(r"-----BEGIN [^-]+-----\s*([A-Za-z0-9+/=\s]{40,})-----END", text):
-                line = block.strip().splitlines()[0]
-                if len(line) >= 32:
-                    src.setdefault(line, set()).add(str(f))
-            continue
-        for line in text.splitlines():
-            v = (line.split("=", 1)[1] if "=" in line else line).strip().strip('",').strip("'")
-            if len(v) >= 12 and not v.startswith(("http://", "https://", "/")) and " " not in v:
-                src.setdefault(v, set()).add(str(f))
-                key = line.split("=", 1)[0].strip().removeprefix("export ").strip() if "=" in line else None
-                keys_of.setdefault(v, set()).add((key, f.name))
-if not src:
-    # FAIL CLOSED: a value check over no values passes vacuously.
-    print(f"SCAN REFUSED: 0 secret values to compare under {root} ({'empty' if root.is_dir() else 'missing'}). "
-          "Set WQ_SCAN_SECRETS to the folder that holds them on this machine "
-          "and run it again.")
-    sys.exit(2)
-rng = os.environ["RANGE"]
-
-
-def published():
-    """Every text the push carries out: lines, parts of packed files, names, messages. A secret that one commit adds and the next removes is published."""
-    yield from (text for _, _, _, text in added(rng))
-    yield from (text for _, _, name, _, text in packed(rng) if name is not None)
-    yield from (path for _, path in names(rng))
-    yield from (text for _, text in messages(rng))
-
-
-hits, part, size = {}, [], 0
-
-
-def look():
-    text = "\n".join(part)
-    hits.update({v: w for v, w in src.items() if v not in hits and v in text})
-    part.clear()
-
-
-for text in published():      # in portions: a range with pictures in it is large
-    part.append(text)
-    size += len(text)
-    if size > 8_000_000:
-        look()
-        size = 0
-look()
-# A realm file's role and client NAMES are config, not secrets: name where each sits, for review.
-realm_names = set()
-realm = root / "realm-rendered.json"
-if realm.exists():
-    def walk(node, path):
-        if isinstance(node, dict):
-            for k, v in node.items(): walk(v, f"{path}.{k}")
-        elif isinstance(node, list):
-            for i, v in enumerate(node): walk(v, f"{path}[{i}]")
-        elif isinstance(node, str) and node in hits and re.search(r"\.(name|realmRoles\[\d+\]|clientId)$", path):
-            realm_names.add(node); print(f"   realm name (not a secret) {node!r} at {path}")
-    walk(json.loads(realm.read_text()), "realm")
-# An account NAME (a role a compose healthcheck or a design names) is config too, but only when EVERY place the value is
-# held is a user key: the same value under any other key (a password), on a bare line or in a PEM stays a secret.
-USER_KEY = re.compile(r"(^|_)(USER|USERNAME)$")
-env_names = set()
-for v in hits:
-    held = keys_of.get(v)
-    if v not in realm_names and held and all(k is not None and USER_KEY.search(k) for k, _ in held):
-        env_names.add(v)
-        for k, name in sorted(held):
-            print(f"   env name (not a secret) {k} in {name}")
-real = {v: w for v, w in hits.items() if v not in realm_names and v not in env_names}
-print(f"{len(src)} values checked: {len(real)} secret value(s) in added lines")
-for v, w in real.items():
-    print("   ", sorted(w), f"{v[:3]}…({len(v)} chars)")
-sys.exit(1 if real else 0)
-EOF
+# local_values.py, beside this file, reads every file of the folder and says what it leaves out and what it cannot read.
+RANGE="$R" SECRETS_DIR="$SECRETS" python3 -I "$HERE/local_values.py" || values_rc=$?
 fi
 if (( values_rc == 2 )); then echo; echo "SCAN REFUSED — the value check did not run; do not push"; exit 2; fi
 (( values_rc == 0 )) || status=1

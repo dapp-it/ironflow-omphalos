@@ -30,7 +30,7 @@ scanners="$root/.github/scanners"
 [[ -n "${WQ_SCAN_SECRETS:-}" && -d "${WQ_SCAN_SECRETS:-}" ]] || refuse "WQ_SCAN_SECRETS names no folder of local secret values"
 [[ -n "${WQ_PRIVATE_WORDS:-}" && -f "${WQ_PRIVATE_WORDS:-}" ]] || refuse "WQ_PRIVATE_WORDS names no list of private words"
 [[ -n "${WQ_SEALED_REFS:-}" ]] || refuse "WQ_SEALED_REFS names no folder of the sealed reference set"
-for one in secret-scan.sh range_lines.py planted.py sealed-scan.py third-party-texts.test.mjs; do
+for one in secret-scan.sh range_lines.py local_values.py planted.py sealed-scan.py third-party-texts.test.mjs; do
   [[ -f "$scanners/$one" ]] || refuse "the scanner .github/scanners/$one is missing"
 done
 command -v node >/dev/null || refuse "node is not on PATH, so the third-party texts cannot be checked"
