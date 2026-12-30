@@ -1,21 +1,22 @@
 # SPDX-License-Identifier: Apache-2.0
 # The tests of this repository, through its own reusable workflow (maven-verify.yml), and human dignity's scan,
 # through its own dignity-scan.yml (rule 1). The ruleset requires both checks on the default
-# branch. The floor, 92, is the count of a run of this repository's own build at the cut
-# (mvn verify over the staged files, 92 tests in 9 surefire reports, none skipped); it may only rise.
+# branch. The floor, 119, is the count of a run of this repository's own build at 2.1.1
+# (mvn verify, 119 tests in 12 surefire reports, none skipped); it may only rise.
 name: tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   push:
-    branches: [main]
+    branches: [main, dev]
 
 permissions:
   contents: read
 
+# Each pushed commit keeps a result of its own; only the older run of a pull request is cancelled.
 concurrency:
-  group: tests-${{ github.ref }}
+  group: tests-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'latest' || github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -26,4 +27,4 @@ jobs:
     name: tests
     uses: ./.github/workflows/maven-verify.yml
     with:
-      minimum-tests: 92
+      minimum-tests: 119

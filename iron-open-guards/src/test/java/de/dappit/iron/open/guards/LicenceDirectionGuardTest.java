@@ -23,7 +23,7 @@ import org.junit.jupiter.api.io.TempDir;
  * must never be forced to take a jar under another licence, and its tests are part of what it publishes.
  *
  * <p>The tree judged is the one Maven resolved: every jar on this test JVM's class path. An Iron-Flow jar ({@code de.dappit})
- * must stand on the list of the open artifacts ({@link OpenArtifacts}) and publish Apache-2.0 (its installed pom's
+ * must stand on the list of the open artifacts ({@link OpenArtifacts}), or be a module of this repository, and publish Apache-2.0 (its installed pom's
  * {@code <licenses>}, else its parent's). The Iron-Flow main repository, which holds the enterprise edition, builds under the same
  * group, before under {@code com.dappit}, and much of it under Apache-2.0: an open repository depends on releases of open
  * repositories, never on it. Third-party licences are the dependency gate's, not this guard's.
@@ -40,7 +40,7 @@ class LicenceDirectionGuardTest {
 
     @Test
     void everyIronFlowArtifactThisBuildResolvedIsOpen() throws IOException {
-        Verdict verdict = judge(Repository.testClassPath(), Repository.mavenRepositories());
+        Verdict verdict = judge(Repository.testClassPath(), Repository.mavenRepositories(), OpenArtifacts.all(Repository.root()));
 
         assertThat(verdict.entries()).as("entries of the test class path").isPositive();
         assertThat(verdict.installedJars()).as("jars read in a Maven repository layout (JUnit's among them)").isPositive();
@@ -189,8 +189,22 @@ class LicenceDirectionGuardTest {
         Verdict verdict = judge(List.of(internal.toString(), below.toString(), open.toString()), List.of());
         assertThat(verdict.oursJudged()).isEqualTo(3);
         assertThat(verdict.faults()).containsExactly(
-                "de.dappit:iron-auth:2.1.0: is not on the list of the open artifacts (open-artifacts.txt of iron-open-guards)",
-                "de.dappit.iron:iron-common-dto:2.1.0: is not on the list of the open artifacts (open-artifacts.txt of iron-open-guards)");
+                "de.dappit:iron-auth:2.1.0: is not on the list of the open artifacts (open-artifacts.txt of iron-open-guards), and no pom of this repository builds it",
+                "de.dappit.iron:iron-common-dto:2.1.0: is not on the list of the open artifacts (open-artifacts.txt of iron-open-guards), and no pom of this repository builds it");
+    }
+
+    /** An installed module of the repository under test is known by its own poms; its licence is judged like any other's. */
+    @Test
+    void anInstalledModuleOfThisRepositoryPassesByItsOwnPomAndItsLicenceCounts() throws IOException {
+        Path root = maven.resolve("suite");
+        Planted.pom(root, "<groupId>de.dappit</groupId><artifactId>suite-lib</artifactId><version>1</version>");
+        Path own = Planted.jarOf(maven, "de.dappit", "suite-lib", "1");
+        Path other = Planted.jarOf(maven, "de.dappit", "iron-auth", "1");
+        assertThat(judge(List.of(own.toString(), other.toString()), List.of(), OpenArtifacts.all(root)).faults())
+                .singleElement().asString().startsWith("de.dappit:iron-auth:1: is not on the list of the open artifacts");
+
+        Planted.install(maven, "de.dappit", "suite-lib", "1", Planted.BUSL_NAME, null);
+        assertThat(judge(List.of(own.toString()), List.of(), OpenArtifacts.all(root)).faults()).singleElement().asString().contains("publishes BUSL-1.1");
     }
 
     @Test

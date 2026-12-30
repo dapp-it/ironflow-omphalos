@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-# The three scans of this repository on every push to main and every pull request: the secret scan, the
-# third-party texts and the sealed texts. The scanners are files of this repository (.github/scanners/), byte-equal copies of
-# Iron-Flow's, so the run needs no other tree. The token is read-only, nothing is cached or uploaded, and every action is pinned
-# to a commit; Iron-Flow's own workflows use the same pins.
+# The three scans of this repository on every push to main or dev and every pull request into them: the secret scan, the
+# third-party texts and the sealed texts. The scanners are this repository's own files (.github/scanners/), so the run needs no other
+# tree. The token is read-only, nothing is cached or uploaded, and every action is pinned to a commit.
 #
 # What CI cannot hold stays on the machine: the local secret values, the private words and the
 # sealed reference set. So here the secret scan runs with WQ_SCAN_CI=1 (patterns, keys, paths, packed files; it says which two
@@ -12,15 +11,16 @@ name: scans
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   push:
-    branches: [main]
+    branches: [main, dev]
 
 permissions:
   contents: read
 
+# Each pushed commit keeps a result of its own; only the older run of a pull request is cancelled.
 concurrency:
-  group: scans-${{ github.ref }}
+  group: scans-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'latest' || github.sha }}
   cancel-in-progress: true
 
 env:
@@ -54,4 +54,4 @@ jobs:
         run: THIRD_PARTY_TEXTS_REPO="$GITHUB_WORKSPACE" node --test .github/scanners/third-party-texts.test.mjs
       - name: sealed texts, the scanner's self-test (the set is never in CI; the pre-push hook scans with it)
         if: ${{ !cancelled() }}
-        run: python3 -I .github/scanners/sealed-scan.py selftest
+        run: python3 -IB .github/scanners/sealed-scan.py selftest

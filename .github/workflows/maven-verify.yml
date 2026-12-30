@@ -6,12 +6,13 @@
 #     tests:
 #       uses: dapp-it/ironflow-omphalos/.github/workflows/maven-verify.yml@<40-character commit sha>
 #       with:
-#         minimum-tests: <the module's test count in Iron-Flow at the cut>
+#         minimum-tests: <the module's test count in Iron-Flow at the cut, without the guards' tests>
 #
 # It fails closed: a build that fails is red, and so is a run that executed fewer tests than the caller's floor, or none,
 # a run with a failed test, a run whose reports this run did not write, and a run in which a guard of iron-open-guards
 # did not run in every module with code: every guard its test-jar ships, read from that jar, and HumanDignityGuardTest
-# always (rule 1).
+# always (rule 1). The floor is about the caller's own tests: the guards' tests run in every module and are not counted, except in
+# omphalos itself, whose own tests they are.
 #
 # The caller's parent, de.dappit:iron-open-parent, and the guards, iron-open-guards, come from no registry: this workflow builds them
 # from omphalos's source at its own commit, the one the caller's `uses:` line names, so there is no second number to move. GitHub gives
@@ -28,7 +29,7 @@ on:
   workflow_call:
     inputs:
       minimum-tests:
-        description: The fewest tests a green run executes. At the cut it is the module's test count in Iron-Flow; it may only rise.
+        description: The fewest tests of its own a green run executes, the guards' tests not counted. At the cut it is the module's test count in Iron-Flow; it may only rise.
         type: number
         required: true
 
@@ -180,6 +181,7 @@ jobs:
       - name: A green run executed at least the floor of tests
         env:
           MINIMUM_TESTS: ${{ inputs.minimum-tests }}
+          GUARDS_ARE_ITS_OWN: ${{ job.workflow_repository == github.repository }}
         run: |
           python3 -I - <<'PY'
           import glob, os, re, sys, zipfile
@@ -190,7 +192,7 @@ jobs:
           began = os.path.getmtime(os.path.join(os.environ["RUNNER_TEMP"], "tests-started"))
           reports = sorted(glob.glob("**/target/surefire-reports/TEST-*.xml", recursive=True)
                            + glob.glob("**/target/failsafe-reports/TEST-*.xml", recursive=True))
-          ran, faults, counts = 0, [], {}
+          faults, counts = [], {}
           for report in reports:
               if os.path.getmtime(report) < began:
                   faults.append(f"{report}: was not written by this run's tests")
@@ -202,7 +204,6 @@ jobs:
                   broke += int(suite.attrib.get("errors", "0"))
               if failed or broke:
                   faults.append(f"{report}: {failed} failed and {broke} broke; a green run has none")
-              ran += here
               counts[report] = here
           # The guards of iron-open-guards run in every module with code (the open parent's profile, or the lines by hand): every
           # guard its test-jar ships, read from the jar where this build put it (the kit's own module in omphalos, the local Maven
@@ -222,8 +223,14 @@ jobs:
           elif not shipped:
               faults.append(f"{', '.join(jars)}: the test-jar of iron-open-guards ships no guard")
           guards = sorted(shipped | {"de.dappit.iron.open.guards.HumanDignityGuardTest"})
+          # A module is every folder with code but what a tool wrote: Maven's output beside a pom, npm's packages beside a package.json.
+          output, in_sources = {"target": "pom.xml", "node_modules": "package.json"}, r"(?:^|/)src/[^/]+/(?:java|kotlin|groovy|scala|resources|webapp|filters)(?:/|$)"
+          def written_by_a_tool(path):
+              at = path.split("/")
+              return any(one in output and os.path.isfile("/".join([*at[:i], output[one]])) and not re.search(in_sources, "/".join(at[:i]))
+                         for i, one in enumerate(at))
           modules = sorted({path[:-len("src/main/java")].rstrip("/") or "." for path in glob.glob("**/src/main/java", recursive=True)
-                            if not {"target", "node_modules"} & set(path.split("/"))})
+                            if not written_by_a_tool(path)})
           for guard in guards:
               simple, report = guard.rsplit(".", 1)[-1], f"target/surefire-reports/TEST-{guard}.xml"
               for module in modules:
@@ -233,7 +240,13 @@ jobs:
               if not held:
                   faults.append(f"the guards of iron-open-guards ran nowhere: no surefire report of {simple}")
               faults += [f"{one}: {simple} ran no test" for one in held if counts[one] < 1]
-          print(f"{ran} tests ran in {len(reports)} reports; the floor is {floor}")
+          # The floor counts the caller's own tests. A guard's report is known by its class, a nested one by the class around it.
+          kit = [] if os.environ["GUARDS_ARE_ITS_OWN"] == "true" else [
+              one for one in counts if one.rsplit("/TEST-", 1)[-1][:-len(".xml")].split("$")[0] in guards]
+          beside = sum(counts[one] for one in kit)
+          ran = sum(counts.values()) - beside
+          print(f"{ran} tests of this repository ran in {len(counts) - len(kit)} reports; the floor is {floor}"
+                + (f" ({beside} tests of the guards ran beside them and do not count)" if kit else ""))
           if ran < floor:
               faults.append(f"{ran} tests ran, fewer than the floor of {floor}")
           if faults:

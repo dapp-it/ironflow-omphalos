@@ -72,6 +72,29 @@ class HumanDignityGuardTest {
         assertThat(faults(root)).as("human dignity is not up for configuration, and every declared door asks first").isEmpty();
     }
 
+    @Test
+    void aSwitchReadInAPackageCalledTargetIsSeen() throws IOException {
+        assertThat(faults(plant("src/main/java/x/target/A.java", DignityForms.READS))).containsExactly(
+                "src/main/java/x/target/A.java: reads a switch for human dignity from the configuration; nothing turns it off");
+    }
+
+    /** The list the scan of dignity-scan.yml is held to as well. */
+    @Test
+    void everyFormOfASwitchInASettingsFileIsSeenAndWhatOnlyLooksLikeOneIsNot() {
+        for (DignityForms.Form form : DignityForms.SWITCHES) {
+            assertThat(seen(form)).as("%s:%n%s", form.file(), form.text()).isTrue();
+        }
+        for (DignityForms.Form form : DignityForms.NONE) {
+            assertThat(seen(form)).as("%s, no switch:%n%s", form.file(), form.text()).isFalse();
+        }
+    }
+
+    private static boolean seen(DignityForms.Form form) {
+        String name = form.file().substring(form.file().lastIndexOf('/') + 1);
+        assertThat(DignityReading.isSettings(name, form.file())).as("%s is a settings file", form.file()).isTrue();
+        return DignityReading.namesASwitch(name, form.text());
+    }
+
     /** The files of the repository that could carry a setting: the ones Iron-Flow's guard reads, the poms and .mvn's config. */
     static List<Path> settings(Path root) throws IOException {
         return Repository.files(root, file -> DignityReading.isSettings(file.getFileName().toString(), Repository.relative(root, file)));

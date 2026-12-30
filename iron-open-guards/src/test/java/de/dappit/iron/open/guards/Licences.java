@@ -25,21 +25,49 @@ final class Licences {
             "Apache License, Version 2.0", OPEN,
             "Business Source License 1.1", "BUSL-1.1");
 
-    private static final Pattern SPDX = Pattern.compile("SPDX-License-Identifier:\\s*([A-Za-z0-9.+-]+)");
+    private static final Pattern LABEL = Pattern.compile("SPDX-License-Identifier:");
+
+    /** What ends a comment before its line does; the text after it belongs to the file, not to the licence. */
+    private static final Pattern COMMENT_END = Pattern.compile("\\*/|--%?>|--}}|#}|\\*\\)");
 
     private Licences() {
     }
 
-    /** The SPDX identifier in a source's first five lines, or empty: a later mention (a string in a test) does not count. */
+    /**
+     * What a file's first five lines say about its licence, or empty when they say nothing: a later mention (a string in a
+     * test) does not count. The whole expression, up to the end of its line or comment, and every one the lines hold: a file
+     * under "Apache-2.0 AND BUSL-1.1" is not an Apache-2.0 file, and neither is one with a second header.
+     */
     static String spdx(String source) {
-        String[] lines = source.split("\n", 6);
+        Set<String> said = new LinkedHashSet<>();
+        String[] lines = source.split("\r\n|\r|\n", 6);
         for (int i = 0; i < Math.min(5, lines.length); i++) {
-            Matcher m = SPDX.matcher(lines[i]);
-            if (m.find()) {
-                return m.group(1);
+            String line = lines[i];
+            Matcher label = LABEL.matcher(line);
+            boolean found = label.find();
+            while (found) {
+                int before = label.start() - 1;
+                int from = label.end();
+                found = label.find();
+                String expression = line.substring(from, found ? label.start() : line.length());
+                int end = expression.length();
+                Matcher comment = COMMENT_END.matcher(expression);
+                if (comment.find()) {
+                    end = comment.start();
+                }
+                int quote = before >= 0 && "\"'`".indexOf(line.charAt(before)) >= 0 ? expression.indexOf(line.charAt(before)) : -1;
+                if (quote >= 0) {
+                    end = Math.min(end, quote);
+                }
+                String whole = expression.substring(0, end).replaceAll("[ \t]+", " ").strip();
+                if (!whole.isEmpty()) {
+                    said.add(whole);
+                } else if (quote < 0) {
+                    said.add("nothing"); // the label in quotes alone is a sentence about it, without them a header left empty
+                }
             }
         }
-        return "";
+        return String.join(" and also ", said);
     }
 
     static String spdx(Path file) throws IOException {

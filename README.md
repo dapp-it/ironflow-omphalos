@@ -17,14 +17,15 @@ Omphalos is the navel stone of Delphi, from which every road was measured.
 - **`iron-open-bom`:** the tested set of versions every open Iron-Flow repository builds against.
 - **`iron-open-dgs-bom`:** the GraphQL (DGS) platform import, only for the repositories that serve GraphQL.
 - **`iron-open-guards`:** a test-jar of build guards that every repository runs through the parent: licence
-  direction, no artifact of ours but the open ones on its list, licence headers, no Java package outside `de.dappit`, the file registry, human dignity first with nothing that turns it off, a DGS user's
-  Netflix repository failing closed and filtered to DGS
-  alone, no test that reads outside its own module, a test that cannot find its
+  direction, no artifact of ours but the open ones on its list and the repository's own modules, licence headers,
+  no Java package outside `de.dappit`, the file registry, human dignity first with nothing that turns it off, a DGS
+  user's Netflix repository failing closed and filtered to DGS alone, no test that reads outside its own module, a test that cannot find its
   input fails instead of passing, English only, pinned versions, no service that depends on another service.
 - **The reusable workflows** in `.github/workflows/`: `maven-verify.yml` (the tests, with a floor on the number of
   tests that ran; for another repository it first builds the parent and the guards from the commit that repository names,
   so no registry is asked for them), `dignity-scan.yml` (human dignity's scan) and `codeql-analysis.yml` (GitHub's CodeQL). Other
-  repositories call them by commit sha; this repository calls the first two as its own on every push and pull request.
+  repositories call them by commit sha; this repository calls the first two as its own on every push to
+  `main` or `dev` and every pull request into them.
 
 ## What it is not
 
@@ -65,5 +66,8 @@ reporting, as [SECURITY.md](SECURITY.md) describes.
 
 ## Contributing
 
-Changes reach the default branch only through a pull request with an approving review and green required checks (a code
-owner's review once the maintainers' team is named); nobody force-pushes it or deletes it. Release tags are signed.
+Work happens on `dev`. Changes reach `main` only through a pull request: its branch is up to date, the required checks
+(`tests / verify`, `dignity / scan`, `scans` and CodeQL's results) are green, and every review thread is resolved. No approval
+is required today, because there is one maintainer and nobody can approve their own pull request; a code owner's review
+becomes required once there is a second one. Nobody force-pushes `main` or deletes it. Release tags are signed, and a
+`v*` tag can be neither moved nor deleted.

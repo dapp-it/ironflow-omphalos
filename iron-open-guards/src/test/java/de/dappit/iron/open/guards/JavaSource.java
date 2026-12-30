@@ -5,8 +5,8 @@ package de.dappit.iron.open.guards;
 
 /**
  * A Java source as code: what a guard reads when it asks what a source does. A scanner and no regular expression, because a
- * {@code //} inside a string and a quote inside a comment are where that goes wrong. Iron-Flow's guards read with the same scanner,
- * and Iron-Flow holds the two equal.
+ * {@code //} inside a string and a quote inside a comment are where that goes wrong. Iron-Flow's own guards
+ * read with a copy of it.
  */
 final class JavaSource {
 

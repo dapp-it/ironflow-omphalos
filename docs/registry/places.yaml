@@ -1,7 +1,7 @@
 # Where a family of the file registry may take its files from: one set of vectors for every check that holds a registry
-# to its rules. Iron-Flow's scripts/file-registry.mjs reads it before it judges a registry (the checker is checked first), and its
-# test reads it; a repository cut from Iron-Flow carries a byte-equal copy for its own guard. Neither keeps a list of its own. A change
-# of the rule starts in Iron-Flow, and every check follows.
+# to its rules. FileRegistryGuardTest of iron-open-guards reads it before it judges a registry (the checker is checked first) and keeps no
+# list of its own; every repository that runs the guards holds a copy of this file. A change of the rule starts here, and every copy
+# follows. Iron-Flow, where the vectors came from, holds its own registry to its own copy.
 #
 # The rule (README.md: "A family names its folder and its kinds; a family that takes everything is refused"): a place that begins
 # with `*` names no folder, so it takes files from everywhere and is refused. The bare `*` is the top folder's own files, because

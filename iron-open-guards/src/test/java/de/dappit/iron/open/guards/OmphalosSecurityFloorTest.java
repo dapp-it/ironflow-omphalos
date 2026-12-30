@@ -13,6 +13,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.MatchResult;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.w3c.dom.Element;
@@ -39,13 +42,19 @@ class OmphalosSecurityFloorTest {
             new Floor("org.apache.kerby:kerb-core", "2.1.2", "GHSA-x6vc-x4v4-hjhr"),
             new Floor("org.apache.httpcomponents:httpclient", "4.5.13", "GHSA-7r82-7xv7-xcpj"),
             new Floor("io.projectreactor:reactor-core", "3.8.7", "GHSA-5jp2-w3vg-5w3x, GHSA-p9xf-3946-vr35"),
-            new Floor("io.opentelemetry:opentelemetry-api", "1.67.0", "GHSA-ccrj-gw8r-854m"));
+            new Floor("io.opentelemetry:opentelemetry-api", "1.67.0", "GHSA-ccrj-gw8r-854m"),
+            new Floor("org.eclipse.parsson:parsson", "1.1.8", "GHSA-q86x-4w7f-8hrm"),
+            new Floor("org.postgresql:postgresql", "42.7.12", "CVE-2026-54291, GHSA-j92g-9f8w-j867"),
+            new Floor("io.airlift:aircompressor", "2.0.3", "CVE-2025-67721, GHSA-vx9q-rhv9-3jvg"));
 
     /** The lines a module selects for itself: nothing here resolves them, so their properties are judged. */
     private static final List<Floor> LINES = List.of(
             new Floor("consumers-line.spring-boot.version", "4.1.3", "GHSA-qrf8-rpgm-gx6r, GHSA-jvvm-h938-83p5"),
             new Floor("consumers-line.reactor-bom.version", "2025.0.7", "GHSA-5jp2-w3vg-5w3x, GHSA-p9xf-3946-vr35"),
-            new Floor("workqueue-line.opentelemetry.version", "1.67.0", "GHSA-ccrj-gw8r-854m"));
+            new Floor("workqueue-line.opentelemetry.version", "1.67.0", "GHSA-ccrj-gw8r-854m"),
+            new Floor("workqueue-line.postgresql.version", "42.7.12", "CVE-2026-54291, GHSA-j92g-9f8w-j867"));
+
+    private static final Pattern HOLE = Pattern.compile("GHSA(?:-[a-z0-9]{4}){3}|CVE-\\d{4}-\\d{4,}");
 
     private static final String DGS_IMPORT = "<dependencyManagement><dependencies><dependency><groupId>de.dappit</groupId><artifactId>iron-open-dgs-bom</artifactId>"
             + "<version>%s</version><type>pom</type><scope>import</scope></dependency></dependencies></dependencyManagement>";
@@ -75,6 +84,23 @@ class OmphalosSecurityFloorTest {
             properties.put(property.getTagName(), property.getTextContent().trim());
         }
         assertThat(below(properties, LINES)).isEmpty();
+    }
+
+    /** A pom names a hole where it lifts a version over it: each one it names has its floor here, or the next change could lower it unseen. */
+    @Test
+    void everyHoleAPomNamesHasItsFloor() throws IOException {
+        List<String> held = Stream.concat(FLOORS.stream(), LINES.stream()).flatMap(floor -> holes(floor.advisory()).stream()).toList();
+        List<String> named = new ArrayList<>();
+        for (Path pom : Repository.poms(Repository.root())) {
+            named.addAll(holes(Files.readString(pom)));
+        }
+
+        assertThat(named).as("advisories named in the poms of this repository").isNotEmpty();
+        assertThat(named).as("advisories a pom names and no floor holds").isSubsetOf(held);
+    }
+
+    private static List<String> holes(String text) {
+        return HOLE.matcher(text).results().map(MatchResult::group).toList();
     }
 
     @Test

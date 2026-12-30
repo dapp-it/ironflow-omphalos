@@ -7,11 +7,10 @@
 #       name: dignity
 #       uses: dapp-it/ironflow-omphalos/.github/workflows/dignity-scan.yml@<40-character commit sha>
 #
-# The default branch's ruleset requires its check, dignity / scan. Its step is Iron-Flow's scripts/security/dignity_scan.py, byte
-# for byte: Iron-Flow's split_scanners.py stage writes it in and its repo_kit.py check proves it equal, so no repository holds a
-# copy and a fix lands in Iron-Flow. Over the caller's checkout: no settings file names a switch for human dignity, no main source
-# reads one from the environment, no main source spells two of the protected facts as a list; a checkout without a file is never
-# green. Python runs isolated (-I). No container engine, no secret, no cache, no upload; the token is read-only. The checkout pin
+# The default branch's ruleset requires its check, dignity / scan. Its step is written here and nowhere else: a repository calls this
+# workflow and holds no copy, so a fix lands here. Over the caller's checkout: no settings file names a switch for human dignity, no
+# main source reads one from the environment, no main source spells two of the protected facts as a list; a checkout without a file is
+# never green. Python runs isolated (-I). No container engine, no secret, no cache, no upload; the token is read-only. The checkout pin
 # is the one maven-verify.yml uses.
 name: dignity-scan
 
@@ -47,26 +46,26 @@ jobs:
 
           Iron-Flow's HumanDignityStandsFirstInvariantTest, and iron-open-guards' HumanDignityGuardTest in every repository built on the open
           parent, read a repository's settings for a switch and its Java for a second list of the protected facts. A repository without Maven
-          (npm, Python, a compose distribution, resources) never runs either, so the repository kit runs this scan over every staged repository
-          in `repo_kit.py check` and `ready`: one scan, here, and no copy of it in a repository. It is never weaker than Iron-Flow's guard:
+          (npm, Python, a compose distribution, resources) never runs either, so its workflow calls this scan: one scan, here, and no copy of it
+          in a repository. It is never weaker than Iron-Flow's guard:
             - no settings file names a switch: Iron-Flow's file names and its pattern, verbatim (MAIN_SETTINGS, A_SWITCH), and beside them the
               settings of npm, Python, compose, a container image, a pom and a workflow; a quoted key (JSON, TOML) and an XML element too;
             - no main source reads a switch from the environment, a system property or a Spring property, by its name or by a constant of the
               same file, on one line or over several (what a Java class is bound to, the two Java guards read);
             - no main source spells two of the protected facts as a list: Java under src/main/java as Iron-Flow reads it, and TypeScript,
               JavaScript and Python outside the tests, in any quotes.
-            python3 scripts/security/dignity_scan.py ROOT...   exit 1 with one line per fault, each starting with the file it is about; a ROOT
-                                                               without a file is a fault too, so a run that read nothing is never green
-          In a repository's own CI the scan is the step of omphalos's dignity-scan.yml, byte for byte: split_scanners.py stage writes it in,
-          the kit proves it equal, and every repository calls that workflow by an omphalos commit instead of holding a copy.
+          Called with one or more roots; exit 1 with one line per fault, each starting with the file it is about. A root without a file is a
+          fault too, so a run that read nothing is never green.
           """
           import os
           import re
           import sys
 
           ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-          # Never content: build output, another tool's copies, the version control store (the walk of iron-open-guards' Repository.java).
-          NEVER = {'target', 'node_modules', '.git'}
+          # Never content: the version control store, and a tool's output where that tool puts it: Maven's beside a pom, npm's packages beside a
+          # package.json, and neither below a folder of sources (the walk of iron-open-guards' Repository.java).
+          OUTPUT = {'target': 'pom.xml', 'node_modules': 'package.json'}
+          IN_SOURCES = re.compile(r'(?:^|/)src/[^/]+/(?:java|kotlin|groovy|scala|resources|webapp|filters)(?:/|$)')
           WORDS = '(human.?dignity|protected.?facts|needs?.?a.?law)'
           # Iron-Flow's guard (its DignityReading.java, A_SWITCH): a key, then : or =.
           A_SWITCH = re.compile('(?i)' + WORDS + r'[\w.\-]*\s*[:=]')
@@ -105,11 +104,204 @@ jobs:
           LIST = 'spells the protected facts as a list; the one list is the file rights/protected-facts.txt'
 
 
+          # ---- a name and its value, or two halves of a name, that do not stand together -----------------------------------------------------
+          # The patterns above read a name with its value behind it. What follows reads the structure: the keys above a key, a name beside its
+          # value, a name in a list whose values the machine passes on, a name behind ENV or ARG. iron-open-guards' SettingsReading.java reads the
+          # same way, line for line, and one list of forms holds both (its DignityForms.java).
+          WORD = re.compile('(?i)' + WORDS)
+          A_NAME = re.compile(r'[A-Za-z0-9_.\-\[\]]+')
+          AN_ENV_NAME = re.compile(r'[A-Z][A-Z0-9_]*')
+          NAMES = {'name', 'key'}
+          VALUES = {'value', 'valuefrom'}
+          PASSES_ON = {'environment', 'env', 'args', 'command', 'entrypoint'}
+          A_KEY_LINE = re.compile(r'''(?:"([^"\\]*(?:\\.[^"\\]*)*)"\s*|'([^']*(?:\'\'[^']*)*)'\s*|([^\s"'{}\[\]#&*!|>%@`,-][^#]*?|-[^\s#][^#]*?)):(?:\s+(.*))?''')
+          A_QUOTE = re.compile(r'''"([^"\\]*(?:\\.[^"\\]*)*)"?|'([^']*(?:\'\'[^']*)*)'?|`([^`]*)`?''')
+          A_SENTENCE = re.compile(r'(?:\S+\s+){4}')      # five words before a colon are no key
+          A_NOTE = re.compile(r'(?<!\s)\s+#.*$')
+          AN_OPTION = re.compile(r'(?i)(?<![\w-])-D\s*["\']?[A-Za-z0-9_.\-]*' + WORDS)
+          AN_XML_PAIR = re.compile(r'<(name|key)>\s*([A-Za-z0-9_.\-]+)\s*</\1>\s*<value>|<value>[^<]*</value>\s*<(name|key)>\s*([A-Za-z0-9_.\-]+)\s*</\3>')
+          AN_XML_NAME = re.compile(r'<[^<>]*?\b(?:name|key)\s*=\s*["\']([A-Za-z0-9_.\-]+)["\'][^<>]*>')
+          AN_IMAGE = re.compile(r'(?:.+\.)?(?:Dockerfile|Containerfile)(?:\..+)?')
+
+
+          def is_the_switch(name):
+              return bool(A_NAME.fullmatch(name) and WORD.search(name))
+
+
+          class Structure:
+              """YAML, by its indents and its brackets, and JSON or an object of code, by its brackets alone."""
+
+              def __init__(self, gives_up=True):
+                  self.gives_up = gives_up            # whether brackets that a key at their level follows were never closed: YAML can be meant either way
+                  self.block, self.items = [], {}     # the keys above a line, (indent, key); what stands beside each other at an indent
+                  self.flow, self.pending = [], None  # the open brackets, (the key each opened under, what stands beside each other in it); the key before a value
+                  self.found = False
+
+              def above(self, indent):
+                  return [key for at, key in self.block if at < indent]
+
+              def key(self, above, item, key):
+                  self.found |= not A_SENTENCE.match(key) and bool(WORD.search('.'.join([*above, key])))
+                  if key.lower() in VALUES:
+                      item['value'] = True
+                  self.judge(item)
+
+              def value(self, item, key, text):
+                  if key.lower() in NAMES:
+                      item['name'] = text
+                  self.judge(item)
+
+              def judge(self, item):
+                  name = item.get('name', '')
+                  self.found |= is_the_switch(name) and (item.get('value', False) or bool(AN_ENV_NAME.fullmatch(name)))
+
+              def member(self, above, text):
+                  self.found |= is_the_switch(text) and (bool(AN_ENV_NAME.fullmatch(text)) or bool(above) and above[-1].lower() in PASSES_ON)
+
+              def brackets(self, line, above):
+                  """One line inside brackets, or that opens them."""
+                  i = 0
+                  while i < len(line):
+                      c = line[i]
+                      if c == '#' and (i == 0 or line[i - 1].isspace()):
+                          return
+                      if c in '{[':
+                          self.flow.append((self.pending, {}))
+                          self.pending = None
+                      elif c in '}]':
+                          if self.flow:
+                              self.flow.pop()
+                          self.pending = None
+                      elif c == ',':
+                          self.pending = None
+                      elif not c.isspace() and c != ':':
+                          quoted = A_QUOTE.match(line, i)
+                          end = quoted.end() if quoted else i
+                          while not quoted and end < len(line) and line[end] not in '{}[],' and not (line[end] == ':' and not line[end + 1:end + 2].isalnum()):
+                              end += 1
+                          text = (next(one for one in quoted.groups() if one is not None) if quoted else line[i:end]).strip()
+                          i = end
+                          while i < len(line) and line[i].isspace():
+                              i += 1
+                          keys = [*above, *(key for key, _ in self.flow if key)]
+                          item = self.flow[-1][1] if self.flow else {}
+                          if line[i:i + 1] == ':':
+                              self.pending = text
+                              self.key(keys, item, text)
+                          elif self.pending is not None:
+                              self.value(item, self.pending, text)
+                          else:
+                              self.member(keys, text)
+                          continue
+                      i += 1
+
+              def line(self, line):
+                  """One line of YAML."""
+                  bare = line.strip()
+                  if not bare or bare.startswith('#'):
+                      return
+                  indent = len(line) - len(line.lstrip())
+                  said = A_KEY_LINE.fullmatch(A_NOTE.sub('', bare))
+                  if self.flow:
+                      if not (self.gives_up and said and self.block and indent <= self.block[-1][0]):
+                          self.brackets(line, [key for _, key in self.block])
+                          return
+                      self.flow, self.pending = [], None
+                  dash = indent
+                  while bare == '-' or bare.startswith('- '):
+                      dash, rest = indent, bare[1:].lstrip()
+                      indent += len(bare) - len(rest)
+                      bare = rest
+                      self.items = {at: item for at, item in self.items.items() if at < indent}
+                  said = A_KEY_LINE.fullmatch(A_NOTE.sub('', bare))
+                  if not said:
+                      above = self.above(dash + 1)
+                      if bare[:1] in ('{', '['):
+                          self.brackets(bare, above)
+                          return
+                      quoted = A_QUOTE.match(bare)
+                      self.member(above, next(one for one in quoted.groups() if one is not None) if quoted else A_NOTE.sub('', bare))
+                      return
+                  key = next(one for one in said.groups()[:3] if one is not None).strip()
+                  self.block = [(at, one) for at, one in self.block if at < indent]
+                  self.items = {at: item for at, item in self.items.items() if at <= indent}
+                  item = self.items.setdefault(indent, {})
+                  self.key(self.above(indent), item, key)
+                  self.block.append((indent, key))
+                  rest = re.sub(r'^(?:[&!]\S*\s*)+', '', said.group(4) or '')
+                  if rest[:1] in ('{', '['):
+                      self.brackets(rest, [one for _, one in self.block])
+                  elif rest:
+                      quoted = A_QUOTE.match(rest)
+                      self.value(item, key, next(one for one in quoted.groups() if one is not None) if quoted else rest)
+
+
+          def joined(text, ends):
+              """The lines of a text, those that end with one of `ends` joined with the next; a comment between them is left out."""
+              out, held = [], None
+              for line in text.split('\n'):
+                  if held is not None and line.lstrip().startswith('#'):
+                      continue
+                  line = line if held is None else held + ' ' + line.lstrip()
+                  held = None
+                  if line.rstrip().endswith(ends) and not line.lstrip().startswith('#'):
+                      held = line.rstrip()[:-1]
+                  else:
+                      out.append(line)
+              return out if held is None else [*out, held]
+
+
+          def names_a_switch_apart(name, text):
+              """Whether a settings file of that name writes a switch in one of the forms above."""
+              text = text.removeprefix('\ufeff').replace('\r\n', '\n').replace('\r', '\n')
+              if AN_OPTION.search(text):
+                  return True
+              if AN_IMAGE.fullmatch(name):
+                  for line in joined(text, ('\\', '`')):
+                      said = re.fullmatch(r'(?i)\s*(?:ONBUILD\s+)?(ENV|ARG)\s+(.*)', line)
+                      words = said.group(2).split() if said else []
+                      if any(is_the_switch(word.split('=', 1)[0]) for word in (words if said and said.group(1).upper() == 'ARG' or words and '=' in words[0] else words[:1])):
+                          return True
+                  return False
+              if name.endswith('.properties'):
+                  return any(is_the_switch(re.split(r'[\s:=]', line.lstrip(), maxsplit=1)[0]) for line in joined(text, ('\\',)) if line.lstrip()[:1] not in ('#', '!'))
+              if name.startswith('.env') or name.endswith('.env') or name == '.flaskenv':
+                  return any(is_the_switch(re.sub(r'^\s*export\s+', '', line).strip()) for line in text.split('\n'))
+              if name.endswith('.xml'):
+                  return any(is_the_switch(one.group(2) or one.group(4)) for one in AN_XML_PAIR.finditer(text)) or any(
+                      is_the_switch(one.group(1)) and re.search(r'\bvalue\s*=', one.group()) for one in AN_XML_NAME.finditer(text))
+              if name.endswith(('.toml', '.ini', '.cfg')):
+                  section = ''
+                  for line in text.split('\n'):
+                      head = re.fullmatch(r'\s*\[+([^\[\]]+)\]+\s*(?:[#;].*)?', line)
+                      section = head.group(1).strip() if head else section
+                      key = re.match(r'\s*["\']?([A-Za-z0-9_.\-]+)["\']?\s*[:=]', line)
+                      if key and WORD.search(f'{section}.{key.group(1)}'):
+                          return True
+                  return False
+              if name.endswith('.java'):
+                  return False      # a class is no structure of keys; its fields are read elsewhere
+              ways = [Structure(), Structure(gives_up=False)] if name.endswith(('.yml', '.yaml')) else [Structure()]
+              for structure in ways:
+                  for line in text.split('\n'):
+                      if name.endswith(('.yml', '.yaml')):
+                          structure.line(line)
+                      else:
+                          structure.brackets(line, [])
+              return any(structure.found for structure in ways)
+
+
+          def is_no_content(root, at, name):
+              if name not in OUTPUT:
+                  return name == '.git'
+              return os.path.isfile(os.path.join(at, OUTPUT[name])) and not IN_SOURCES.search(os.path.relpath(at, root).replace(os.sep, '/'))
+
+
           def walk(root):
               """The files under root, relative to it, never entering build output, another tool's copies or the version control store."""
               found = []
               for at, dirs, names in os.walk(root):
-                  dirs[:] = [one for one in dirs if one not in NEVER]
+                  dirs[:] = [one for one in dirs if not is_no_content(root, at, one)]
                   found += [os.path.relpath(os.path.join(at, name), root).replace(os.sep, '/') for name in names]
               return sorted(found)
 
@@ -143,6 +335,7 @@ jobs:
           def file_faults(rel, text):
               out = []
               if is_settings(rel) and (any(one.search(text) for one in (A_SWITCH, A_QUOTED_KEY, A_SPLIT_KEY, A_SWITCH_ELEMENT))
+                                       or names_a_switch_apart(os.path.basename(rel), text)
                                        or not rel.endswith(SOURCES) and A_PLACEHOLDER.search(text)):
                   out.append(f'{rel}: {SWITCH}')
               if is_main_source(rel):

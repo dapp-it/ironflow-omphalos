@@ -53,9 +53,9 @@
 
     <properties>
         <!-- THE RELEASE VERSION, ONCE. Every pom of this repository names its parent as ${revision} and carries no version of
-             its own; flatten-maven-plugin (below) writes the number into the poms Maven installs, so a consumer reads 2.1.0
+             its own; flatten-maven-plugin (below) writes the number into the poms Maven installs, so a consumer reads 2.1.1
              and not an unresolved reference. A release is this one line. -->
-        <revision>2.1.0</revision>
+        <revision>2.1.1</revision>
         <!-- The version of this repository's artifacts as a consumer's build reads it: the profile iron-open-guards below
              names the kit by it. In the installed pom it is the number (flatten resolves ${revision} wherever it stands),
              so a consumer's own revision never changes it. -->
@@ -126,7 +126,8 @@
         <opentelemetry-instrumentation.version>2.34.0</opentelemetry-instrumentation.version>
         <opentelemetry-instrumentation.sdk.version>1.68.0</opentelemetry-instrumentation.sdk.version>
         <opentelemetry-logback-appender.version>${opentelemetry-instrumentation.version}-alpha</opentelemetry-logback-appender.version>
-        <parsson.version>1.1.7</parsson.version>
+        <!-- 1.1.8 is the first without GHSA-q86x-4w7f-8hrm. -->
+        <parsson.version>1.1.9</parsson.version>
         <poi.version>5.4.1</poi.version>
         <titanium-json-ld.version>1.4.1</titanium-json-ld.version>
         <zxing.version>3.5.3</zxing.version>
@@ -555,7 +556,8 @@
                         </configuration>
                     </execution>
                     <!-- ONE OpenTelemetry release line per group, judged on the RESOLVED dependencies (see
-                         opentelemetry-instrumentation.version above). No version number is written here. -->
+                         opentelemetry-instrumentation.version above). No version number is written here. In a pattern
+                         a version in brackets is that version alone; without them it is that one or any newer. -->
                     <execution>
                         <?m2e ignore?>
                         <id>one-opentelemetry-release-line</id>
@@ -578,8 +580,8 @@
                                         <exclude>io.opentelemetry:*</exclude>
                                     </excludes>
                                     <includes>
-                                        <include>io.opentelemetry:*:${opentelemetry-sdk.version}</include>
-                                        <include>io.opentelemetry:*:${opentelemetry-sdk.version}-alpha</include>
+                                        <include>io.opentelemetry:*:[${opentelemetry-sdk.version}]</include>
+                                        <include>io.opentelemetry:*:[${opentelemetry-sdk.version}-alpha]</include>
                                     </includes>
                                     <message>An io.opentelemetry artifact resolved off Spring Boot's SDK line ${opentelemetry-sdk.version} (stable
                                         ${opentelemetry-sdk.version}, alpha ${opentelemetry-sdk.version}-alpha). Mixed lines fail at start with
@@ -591,8 +593,8 @@
                                         <exclude>io.opentelemetry.instrumentation:*</exclude>
                                     </excludes>
                                     <includes>
-                                        <include>io.opentelemetry.instrumentation:*:${opentelemetry-instrumentation.version}</include>
-                                        <include>io.opentelemetry.instrumentation:*:${opentelemetry-instrumentation.version}-alpha</include>
+                                        <include>io.opentelemetry.instrumentation:*:[${opentelemetry-instrumentation.version}]</include>
+                                        <include>io.opentelemetry.instrumentation:*:[${opentelemetry-instrumentation.version}-alpha]</include>
                                     </includes>
                                     <message>An io.opentelemetry.instrumentation artifact resolved off the open parent's instrumentation line
                                         ${opentelemetry-instrumentation.version} (stable ${opentelemetry-instrumentation.version}, alpha

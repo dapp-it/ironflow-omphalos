@@ -20,7 +20,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -38,17 +37,15 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  * needs no Node to keep them. The files are the ones git holds or would add ({@code git ls-files --cached --others
  * --exclude-standard}): a new file needs its entry before it is committed. No git, no registry, no family or no file fails.
  *
- * <p>Where a family may take its files from is pinned by one set of vectors, {@value #PLACES}: Iron-Flow's own, staged into every
- * repository byte for byte by its {@code scripts/security/split_scanners.py}, so that two lists never drift apart. The guard
- * reads that copy and keeps no list of its own, and it checks its rule against the vectors before it judges a registry, as
- * Iron-Flow's does: a copy it cannot read, or one without a place of each verdict, is a fault.
+ * <p>Where a family may take its files from is pinned by one set of vectors, {@value #PLACES}, which every repository holds a copy
+ * of. The guard keeps no list of its own, and it checks its rule against the vectors before it judges a registry: a copy it
+ * cannot read, or one without a place of each verdict, is a fault.
  */
 class FileRegistryGuardTest {
 
     static final String REGISTRY = "docs/registry/files.yaml";
     static final String PLACES = "docs/registry/places.yaml";
 
-    private static final Pattern SPDX = Pattern.compile("SPDX-License-Identifier: ([A-Za-z0-9.-]+)");
 
     @Test
     void everyFileOfTheRepositoryHasOneEntry() throws IOException, InterruptedException {
@@ -265,24 +262,16 @@ class FileRegistryGuardTest {
         return Pattern.compile(regex.append("$").toString());
     }
 
-    /** The licence a text file names in its first five lines, or null; a binary or unreadable file names none. */
+    /** What a text file says about its licence in its first five lines, or null; a binary file says nothing. */
     private static String spdx(Path file) throws IOException {
-        byte[] head;
-        try (InputStream in = Files.newInputStream(file)) {
-            head = in.readNBytes(2048);
-        }
-        String text = new String(head, StandardCharsets.UTF_8);
-        if (text.indexOf('\0') >= 0) {
-            return null;
-        }
-        String[] lines = text.split("\n", 6);
-        for (int i = 0; i < Math.min(5, lines.length); i++) {
-            Matcher m = SPDX.matcher(lines[i]);
-            if (m.find()) {
-                return m.group(1);
+        byte[] all = Files.readAllBytes(file);
+        for (int i = 0; i < Math.min(2048, all.length); i++) {
+            if (all[i] == 0) {
+                return null;
             }
         }
-        return null;
+        String says = Licences.spdx(new String(all, StandardCharsets.UTF_8));
+        return says.isEmpty() ? null : says;
     }
 
     private static String digest(Path file) throws IOException {
@@ -399,6 +388,29 @@ class FileRegistryGuardTest {
                 "the family strange names the licence Unknown-1.0, which the registry does not know",
                 "the family strange says it is made by a robot, which the registry does not know",
                 "lib/src/main/java/B.java says BUSL-1.1, its family code says Apache-2.0");
+    }
+
+    @Test
+    void aHeaderIsReadAsAWholeInAFileOfAnyKind() throws IOException, InterruptedException {
+        Path root = planted("expression", HEAD + FAMILIES + REGISTRY_FAMILY);
+        Path pom = root.resolve("lib/pom.xml");
+        String label = "SPDX-License-Identifier: ";
+
+        for (String head : List.of("<!-- " + label + "Apache-2.0 -->\n", "<!--" + label + "Apache-2.0-->\n",
+                "<?x y=\"" + label + "Apache-2.0\" z=\"1\"?>\n", "<!--\n  " + label + "Apache-2.0\n-->\n",
+                "<!-- the line `SPDX-License-Identifier:` is missing here -->\n", "")) {
+            Files.writeString(pom, head + "<project/>\n");
+            assertThat(judge(root)).as(head).isEmpty();
+        }
+
+        Files.writeString(pom, "<!-- " + label + "Apache-2.0 AND BUSL-1.1 -->\n<project/>\n");
+        assertThat(judge(root)).containsExactly("lib/pom.xml says Apache-2.0 AND BUSL-1.1, its family build says Apache-2.0");
+
+        Files.writeString(pom, "<!-- " + label + "Apache-2.0 -->\n<!-- " + label + "BUSL-1.1 -->\n<project/>\n");
+        assertThat(judge(root)).containsExactly("lib/pom.xml says Apache-2.0 and also BUSL-1.1, its family build says Apache-2.0");
+
+        Files.writeString(pom, "<!-- " + "a long first line ".repeat(200) + label + "BUSL-1.1 -->\n<project/>\n");
+        assertThat(judge(root)).containsExactly("lib/pom.xml says BUSL-1.1, its family build says Apache-2.0");
     }
 
     @Test
