@@ -84,7 +84,9 @@ PLANTED = {
     "word.txt": (f"a {WORD} in a line\n".encode(), "word.txt:1 (commit"),
     f"{WORD}.png": (b"\x89PNG\0", "a private word in the file name ***.png"),
 }
-ALSO = ["aws access key id: the commit message:3", "a private word in the commit message"]
+# The list of the published development keys (DEV_KEY_LIST of secret-scan.sh): a range that touches it says so, also when it is gone again.
+KEY_LIST = "iron-enterprise/iron-auth/src/main/resources/de/dappit/iron/production/published-dev-keys.json"
+ALSO = ["aws access key id: the commit message:3", "a private word in the commit message", "NOTE the range changes the list of published development keys"]
 
 # Names of files that hold a secret by what they are; each file holds nothing but an x.
 PATHS = (".env.production", "app.env.local", ".envrc", "id_ed25519", "deploy_id_ecdsa", "store.pfx", "release.keystore", "vault.kdbx", "putty.ppk", "AuthKey.p8",
@@ -212,6 +214,7 @@ def main(script):
                             "-c", "core.hooksPath=/dev/null", "-c", "core.autocrlf=false", *args], check=True, capture_output=True)
 
         def put(name, data):
+            os.makedirs(os.path.dirname(os.path.join(repo, name)), exist_ok=True)
             with open(os.path.join(repo, name), "wb") as f:
                 f.write(data)
 
@@ -257,9 +260,10 @@ def main(script):
             put(f"family-{name}", f"it is {token} here\n".encode())
         for name, line in ASSIGNED.items():
             put(name, line.encode())
+        put(KEY_LIST, b'{"keys": []}\n')
         git("add", "-A")
         git("commit", "-q", "-m", f"planted\n\n{KEY} {WORD}")
-        git("rm", "-q", *PLANTED, "form-linked", *(f"form-{name}" for name in FORMS), *PATHS, *(f"family-{name}" for name in FAMILIES), *ASSIGNED)      # gone again: only who reads every commit sees them
+        git("rm", "-q", *PLANTED, "form-linked", *(f"form-{name}" for name in FORMS), *PATHS, *(f"family-{name}" for name in FAMILIES), *ASSIGNED, KEY_LIST)      # gone again: only who reads every commit sees them
         git("commit", "-q", "-m", "gone")
         git("replace", "HEAD~1", "clean")      # git shows another commit here than a push sends: every plant is behind it
 
@@ -269,6 +273,11 @@ def main(script):
             return subprocess.run(["bash", os.path.abspath(script), "--planted"], capture_output=True, text=True, errors="replace", env=env, cwd=t)
 
         dirty, clean = scan("clean..HEAD"), scan("start..clean")
+        # A revision of its own, as the hook gives it: what lies in the checkout beside it is no part of what goes out.
+        put("a.txt", f"hello\n{KEY}\n".encode())
+        put("beside.txt", f"{KEY}\n".encode())
+        git("add", "beside.txt")
+        beside, reached = scan("clean"), scan("HEAD")
         # A file of the folder that cannot be read: each is named, and the check over a range without any mistake is refused.
         shut = os.path.join(t, "shut")
         os.makedirs(os.path.join(shut, "in"))
@@ -289,6 +298,11 @@ def main(script):
     for name in (*(n for n in SHUT if n != "open.env"), "in/gone.env"):
         if f"NOT READ: {name}" not in refused.stdout:
             wrong.append(f"it does not name a file of the local values it cannot read: {name}")
+    if beside.returncode != 0:
+        wrong.append(f"it ended with {beside.returncode} over a revision without any, beside a checkout that holds one")
+    unseen = [says for says in expected if says not in reached.stdout]
+    if unseen or reached.returncode != 1:
+        wrong.append(f"it ended with {reached.returncode} over a revision that reaches the planted mistakes, {len(unseen)} of them not named")
     if refused.returncode != 2:
         wrong.append(f"it ended with {refused.returncode} over local values it cannot read, not with 2")
     told = [v for v in (VALUE, *V.values(), PHRASE, MARKS, SHORT, SLASH, INURL, MARKED, *(token for token, _ in FAMILIES.values())) if v in dirty.stdout + dirty.stderr + refused.stdout]

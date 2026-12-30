@@ -590,7 +590,8 @@ def selftest(script):
         planted = {"docs/note.md": f"intro\nas said: {' '.join(words[2:10])}\n".encode(), "packed.zip": zipped.getvalue(),
                    f"{marks[0]}/{marks[1]}.txt": b"harmless\n", "docs/new.md": f"{marks[0]} beside {marks[1]}\n".encode(), "docs/run.md": f"run {call}\n".encode(),
                    f"{pair[0]}/{pair[1]}.md": b"harmless\n"}
-        for where in (repo, snapshot):
+        plain = os.path.join(t, "plain")
+        for where in (repo, snapshot, plain):
             os.makedirs(where)
             subprocess.run(["git", "init", "-q", where], check=True, capture_output=True)
         put(repo, "a.txt", f"hello\nsee {call}\n".encode())
@@ -619,6 +620,9 @@ def selftest(script):
         put(snapshot, "notes.txt", (" ".join(words[3:11]) + "\n").encode())
         git(snapshot, "add", "--", "notes.txt")
         git(snapshot, "commit", "-q", "-m", "snapshot")
+        put(plain, "a.txt", b"hello\n")
+        git(plain, "add", "--", "a.txt")
+        git(plain, "commit", "-q", "-m", "plain")
         put(refs, "notes.md", note)
         put(repo, "inside/notes.md", note)      # a set a commit of that repository could carry out
         os.makedirs(os.path.join(t, "empty"))
@@ -639,6 +643,8 @@ def selftest(script):
         checks.append(("it prints no planted word", not any(w in dirty.stdout + dirty.stderr for w in (*words, *marks, *pair, *call.replace("/", " ").split()))))
         checks.append(("a range without any is clean", run("start..clean", repo).returncode == 0))
         checks.append(("a bare revision reads the root commit", run("HEAD", snapshot).returncode == 1))
+        put(plain, "a.txt", " ".join(words).encode())      # changed in the checkout, and in no commit
+        checks.append(("a bare revision is read without the checkout beside it", run("HEAD", plain).returncode == 0))
         for what, folder in (("unset", None), ("missing", os.path.join(t, "missing")), ("empty", os.path.join(t, "empty")),
                              ("inside a git worktree", os.path.join(repo, "inside"))):
             checks.append((f"a set {what} is refused", run("clean..HEAD", repo, folder).returncode == 2))

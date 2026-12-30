@@ -134,7 +134,7 @@ HERE="$HERE" RANGE="$R" BY_COMMIT="${WQ_SCAN_BY_COMMIT:-}" READ="${WQ_SCAN_READ:
 import base64, collections, hashlib, itertools, json, os, re, subprocess, sys
 
 sys.path.insert(0, os.environ["HERE"])
-from range_lines import added_by_source, messages, packed, printable
+from range_lines import added_by_source, messages, packed, printable, with_net_diff
 
 # A literal shape, wherever it sits. (label, regex)
 LITERAL_RULES = [
@@ -532,8 +532,8 @@ def main():
         print(f"   ... and {len(found) - 50} more")
     for path in sorted(excused):
         print(f"   published development key (named in the list, thumbprint matches; not a hit): {printable(path)}")
-    changed = subprocess.run(["git", "diff", "--name-only", rng, "--", DEV_KEY_LIST], capture_output=True, text=True)
-    if changed.stdout.strip():
+    touched = with_net_diff(rng, ["--format=", "--name-only", "--full-history", "--root", "--diff-merges=remerge"], ["--name-only"])
+    if any(subprocess.run(["git", *argv, "--", DEV_KEY_LIST], capture_output=True, text=True, check=True).stdout.strip() for argv in touched):
         print(f"   NOTE the range changes the list of published development keys ({DEV_KEY_LIST}): judge each entry by hand")
     if by_commit:
         scanned = subprocess.run(["git", "rev-list", "--count", rng], capture_output=True, text=True, check=True)
