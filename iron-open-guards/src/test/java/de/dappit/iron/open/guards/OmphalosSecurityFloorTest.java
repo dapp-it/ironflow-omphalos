@@ -39,7 +39,8 @@ class OmphalosSecurityFloorTest {
             new Floor("org.apache.kerby:kerb-core", "2.1.2", "GHSA-x6vc-x4v4-hjhr"),
             new Floor("org.apache.httpcomponents:httpclient", "4.5.13", "GHSA-7r82-7xv7-xcpj"),
             new Floor("io.projectreactor:reactor-core", "3.8.7", "GHSA-5jp2-w3vg-5w3x, GHSA-p9xf-3946-vr35"),
-            new Floor("io.opentelemetry:opentelemetry-api", "1.67.0", "GHSA-ccrj-gw8r-854m"));
+            new Floor("io.opentelemetry:opentelemetry-api", "1.67.0", "GHSA-ccrj-gw8r-854m"),
+            new Floor("org.eclipse.parsson:parsson", "1.1.8", "GHSA-q86x-4w7f-8hrm"));
 
     /** The lines a module selects for itself: nothing here resolves them, so their properties are judged. */
     private static final List<Floor> LINES = List.of(

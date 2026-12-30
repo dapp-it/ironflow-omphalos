@@ -126,7 +126,8 @@
         <opentelemetry-instrumentation.version>2.34.0</opentelemetry-instrumentation.version>
         <opentelemetry-instrumentation.sdk.version>1.68.0</opentelemetry-instrumentation.sdk.version>
         <opentelemetry-logback-appender.version>${opentelemetry-instrumentation.version}-alpha</opentelemetry-logback-appender.version>
-        <parsson.version>1.1.7</parsson.version>
+        <!-- 1.1.8 is the first without GHSA-q86x-4w7f-8hrm. -->
+        <parsson.version>1.1.9</parsson.version>
         <poi.version>5.4.1</poi.version>
         <titanium-json-ld.version>1.4.1</titanium-json-ld.version>
         <zxing.version>3.5.3</zxing.version>
