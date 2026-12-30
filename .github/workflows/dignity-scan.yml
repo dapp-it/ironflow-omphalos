@@ -65,8 +65,10 @@ jobs:
           import sys
 
           ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-          # Never content: build output, another tool's copies, the version control store (the walk of iron-open-guards' Repository.java).
-          NEVER = {'target', 'node_modules', '.git'}
+          # Never content: the version control store, and a tool's output where that tool puts it: Maven's beside a pom, npm's packages beside a
+          # package.json, and neither below a folder of sources (the walk of iron-open-guards' Repository.java).
+          OUTPUT = {'target': 'pom.xml', 'node_modules': 'package.json'}
+          IN_SOURCES = re.compile(r'(?:^|/)src/[^/]+/(?:java|kotlin|groovy|scala|resources|webapp|filters)(?:/|$)')
           WORDS = '(human.?dignity|protected.?facts|needs?.?a.?law)'
           # Iron-Flow's guard (its DignityReading.java, A_SWITCH): a key, then : or =.
           A_SWITCH = re.compile('(?i)' + WORDS + r'[\w.\-]*\s*[:=]')
@@ -292,11 +294,17 @@ jobs:
               return any(structure.found for structure in ways)
 
 
+          def is_no_content(root, at, name):
+              if name not in OUTPUT:
+                  return name == '.git'
+              return os.path.isfile(os.path.join(at, OUTPUT[name])) and not IN_SOURCES.search(os.path.relpath(at, root).replace(os.sep, '/'))
+
+
           def walk(root):
               """The files under root, relative to it, never entering build output, another tool's copies or the version control store."""
               found = []
               for at, dirs, names in os.walk(root):
-                  dirs[:] = [one for one in dirs if one not in NEVER]
+                  dirs[:] = [one for one in dirs if not is_no_content(root, at, one)]
                   found += [os.path.relpath(os.path.join(at, name), root).replace(os.sep, '/') for name in names]
               return sorted(found)
 

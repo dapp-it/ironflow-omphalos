@@ -102,6 +102,14 @@ class SpdxLicenceGuardTest {
     }
 
     @Test
+    void aSourceInAPackageCalledTargetIsJudgedLikeAnyOther() throws IOException {
+        Path root = planted("target-package", Planted.APACHE_NAME, "");
+        Planted.write(root.resolve("lib/src/main/java/b/target/B.java"), Planted.source("BUSL-1.1", "b.target", "B"));
+
+        assertThat(judge(root, List.of()).faults()).anyMatch(f -> f.contains("1 sources name BUSL-1.1") && f.contains("b/target/B.java"));
+    }
+
+    @Test
     void aHeaderBelowTheFirstFiveLinesDoesNotCount() throws IOException {
         Path root = planted("late-header", Planted.APACHE_NAME, "");
         Files.writeString(root.resolve("lib/src/main/java/b/B.java"),

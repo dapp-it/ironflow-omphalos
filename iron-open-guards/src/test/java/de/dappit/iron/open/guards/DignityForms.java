@@ -82,6 +82,9 @@ final class DignityForms {
             new Form("c/app.env", "# human dignity stands first\nTEXT=human dignity\n"),
             new Form("c/application.json", "{\"human\": {\"rights\": true}, \"dignity\": false, \"text\": \"human {dignity\"}\n"));
 
+    /** A class that reads the switch from the environment. */
+    static final String READS = "class A {\n  String a = System.getenv(\"HUMAN_DIGNITY\");\n}\n";
+
     private DignityForms() {
     }
 }

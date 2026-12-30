@@ -152,6 +152,27 @@ class PackageNameGuardTest {
                 "src/main/java/A.java: package de.dappitx.a is not in de.dappit", "src/main/java/B.java: declares no package");
     }
 
+    /** Maven's own output is beside a pom, never in the folders of the sources; a package may be called as its folder is. */
+    @Test
+    void aPackageCalledTargetIsReadAndMavensOutputIsNot() throws IOException {
+        String foreign = Planted.source(Licences.OPEN, "com.dappit.target", "A");
+        source("pom.xml", "<project/>");
+        source("lib/pom.xml", "<project/>");
+        source("lib/src/main/java/com/dappit/target/A.java", foreign);
+        source("lib/src/main/java/com/dappit/node_modules/B.java", foreign);
+        source("lib/src/test/java/x/pom.xml", "<project/>");
+        source("lib/src/test/java/x/target/C.java", foreign);
+        source("tools/target/src/main/java/D.java", foreign);
+        source("target/src/main/java/E.java", foreign);
+        source("lib/target/generated/src/F.java", foreign);
+        source("web/package.json", "{}");
+        source("web/node_modules/x/src/G.java", foreign);
+
+        assertThat(faults(root)).extracting(fault -> fault.substring(0, fault.indexOf(':'))).containsExactly(
+                "lib/src/main/java/com/dappit/node_modules/B.java", "lib/src/main/java/com/dappit/target/A.java",
+                "lib/src/test/java/x/target/C.java", "tools/target/src/main/java/D.java");
+    }
+
     @Test
     void aResourceInTheFolderOfAForeignPackageIsRefused() throws IOException {
         source("src/main/resources/com/dappit/iron/a/words.txt", "a\n");

@@ -44,6 +44,19 @@ class OmphalosDignityScanTest {
     }
 
     @Test
+    void aFolderCalledTargetIsLeftOutOnlyWhereMavenPutsItsOutput() throws Exception {
+        Path root = tmp.resolve("r");
+        Planted.write(root.resolve("pom.xml"), "<project/>\n");
+        Planted.write(root.resolve("web/package.json"), "{}\n");
+        for (String file : List.of("src/main/java/x/target/A.java", "lib/target/src/main/java/A.java", "target/src/main/java/A.java",
+                "web/node_modules/x/src/main/java/A.java", "web/x/node_modules/src/main/java/A.java")) {
+            Planted.write(root.resolve(file), DignityForms.READS);
+        }
+        assertThat(scan(root).text().lines()).extracting(line -> line.substring(0, line.indexOf(':'))).containsExactly(
+                "r/lib/target/src/main/java/A.java", "r/src/main/java/x/target/A.java", "r/web/x/node_modules/src/main/java/A.java");
+    }
+
+    @Test
     void anEmptyCheckoutIsNeverGreen() throws Exception {
         assertThat(scan(Files.createDirectories(tmp.resolve("empty"))).exit()).isNotZero();
     }

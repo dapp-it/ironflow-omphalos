@@ -72,6 +72,12 @@ class HumanDignityGuardTest {
         assertThat(faults(root)).as("human dignity is not up for configuration, and every declared door asks first").isEmpty();
     }
 
+    @Test
+    void aSwitchReadInAPackageCalledTargetIsSeen() throws IOException {
+        assertThat(faults(plant("src/main/java/x/target/A.java", DignityForms.READS))).containsExactly(
+                "src/main/java/x/target/A.java: reads a switch for human dignity from the configuration; nothing turns it off");
+    }
+
     /** The list the scan of dignity-scan.yml is held to as well. */
     @Test
     void everyFormOfASwitchInASettingsFileIsSeenAndWhatOnlyLooksLikeOneIsNot() {

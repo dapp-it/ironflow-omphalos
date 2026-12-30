@@ -105,6 +105,18 @@ class OmphalosWorkflowTest {
         assertThat(count(1, false).text()).contains("SpdxLicenceGuardTest ran no test");
     }
 
+    /** A module is left out only as Maven's output or an installed package: beside a pom, or beside a package.json. */
+    @Test
+    void aModuleInAFolderCalledTargetIsAModuleUnlessMavenWroteIt() throws Exception {
+        caller(Map.of("HumanDignityGuardTest", 25, "SpdxLicenceGuardTest", 8), 3);
+        Files.createDirectories(tmp.resolve("repo/m/target/x/src/main/java"));
+        Planted.write(tmp.resolve("repo/m/pom.xml"), "<project/>\n");
+        assertThat(count(1, false).exit()).as("beside a pom: Maven's output").isZero();
+
+        Files.createDirectories(tmp.resolve("repo/tools/target/src/main/java"));
+        assertThat(count(1, false).text()).contains("did not run in tools/target: ");
+    }
+
     /** A module {@code m} with code, a report of each guard with its number of tests, and one report of the caller's own tests. */
     private void caller(Map<String, Integer> guards, int own) throws IOException {
         Files.createDirectories(tmp.resolve("temp"));

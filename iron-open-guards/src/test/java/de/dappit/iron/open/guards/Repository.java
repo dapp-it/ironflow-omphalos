@@ -12,8 +12,9 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.function.Predicate;
+import java.util.regex.Pattern;
 
 /**
  * The repository a guard judges, and the Maven repositories its build resolved from. The open parent's surefire hands both
@@ -28,8 +29,13 @@ final class Repository {
     /** Further, read-only local repositories behind it, comma-separated (Maven's {@code maven.repo.local.tail}). */
     static final String TAIL = "iron.open.local.repository.tail";
 
-    /** Directories no walk enters: build output, another tool's copies, the version control store. */
-    private static final Set<String> NEVER = Set.of("target", "node_modules", ".git");
+    /**
+     * Folders no walk enters, each with the file it lies beside: Maven's output beside a pom, npm's packages beside a package.json. A
+     * folder of that name anywhere else, a package called {@code target} among them, holds sources like any other.
+     */
+    private static final Map<String, String> OUTPUT = Map.of("target", "pom.xml", "node_modules", "package.json");
+    /** The folders sources and resources lie in: what is below one is written by hand, whatever it is called and lies beside. */
+    private static final Pattern SOURCES = Pattern.compile("(?:^|/)src/[^/]+/(?:java|kotlin|groovy|scala|resources|webapp|filters)(?:/|$)");
 
     private Repository() {
     }
@@ -94,8 +100,7 @@ final class Repository {
         Files.walkFileTree(root, new SimpleFileVisitor<>() {
             @Override
             public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attrs) {
-                return !dir.equals(root) && NEVER.contains(dir.getFileName().toString())
-                        ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
+                return !dir.equals(root) && isNoContent(root, dir) ? FileVisitResult.SKIP_SUBTREE : FileVisitResult.CONTINUE;
             }
 
             @Override
@@ -108,6 +113,14 @@ final class Repository {
         });
         out.sort(null);
         return out;
+    }
+
+    /** The version control store, or a tool's output where that tool puts it. */
+    private static boolean isNoContent(Path root, Path dir) {
+        String name = dir.getFileName().toString();
+        String beside = OUTPUT.get(name);
+        return name.equals(".git") || beside != null && Files.isRegularFile(dir.resolveSibling(beside))
+                && !SOURCES.matcher(relative(root, dir.getParent())).find();
     }
 
     /** A repository-relative path with forward slashes, for messages and patterns. */

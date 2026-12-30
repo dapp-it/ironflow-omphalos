@@ -223,8 +223,14 @@ jobs:
           elif not shipped:
               faults.append(f"{', '.join(jars)}: the test-jar of iron-open-guards ships no guard")
           guards = sorted(shipped | {"de.dappit.iron.open.guards.HumanDignityGuardTest"})
+          # A module is every folder with code but what a tool wrote: Maven's output beside a pom, npm's packages beside a package.json.
+          output, in_sources = {"target": "pom.xml", "node_modules": "package.json"}, r"(?:^|/)src/[^/]+/(?:java|kotlin|groovy|scala|resources|webapp|filters)(?:/|$)"
+          def written_by_a_tool(path):
+              at = path.split("/")
+              return any(one in output and os.path.isfile("/".join([*at[:i], output[one]])) and not re.search(in_sources, "/".join(at[:i]))
+                         for i, one in enumerate(at))
           modules = sorted({path[:-len("src/main/java")].rstrip("/") or "." for path in glob.glob("**/src/main/java", recursive=True)
-                            if not {"target", "node_modules"} & set(path.split("/"))})
+                            if not written_by_a_tool(path)})
           for guard in guards:
               simple, report = guard.rsplit(".", 1)[-1], f"target/surefire-reports/TEST-{guard}.xml"
               for module in modules:
