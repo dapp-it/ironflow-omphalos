@@ -24,8 +24,8 @@ before its kind, so the tail of a longer name is no name of its own; a protocol 
 is no path. A glob names a kind of file, no file: a name a place holds only after a glob's star (`*.test.mjs`) is no
 mark of its own there.
 
-The kit is no sealed text. Iron-Flow and the repositories cut from it carry the same scan kit byte for byte (KIT: its files, where such
-a repository holds them and where Iron-Flow does), so a sealed note that reviews the kit would make every one of them repeat it:
+The kit is no sealed text. This repository and Iron-Flow carry a scan kit of the same files, each its own copy (KIT: where an open
+repository holds them and where Iron-Flow does), so a sealed note that reviews the kit would make every one of them repeat it:
  - a name of the kit (a path of KIT, a part of one, a file name of one) is no marked token;
  - one name is one mark, however the note cuts it: a token found only inside a name of the kit, or inside a longer token of the same
    unit, is part of that one. A quoted run with spaces keeps a path, a name or an address inside it as marks of their own, so a
@@ -98,7 +98,7 @@ SHAPE = re.compile("|".join(TOK[1:]))
 VERSION = re.compile(r"[A-Z]{2,}/\d+(?:\.\d+)*")   # a protocol and its version: no path
 GLOB = re.compile(r"\*\.[\w-]+(?:\.[\w-]+)*")   # a glob's star, its dot and the kind of file after it: no file name
 SHINGLE, SHARED_SHINGLES, SHARED_TOKENS, SHORTEST_TOKEN = 5, 3, 2, 6
-# The scan kit, both layouts: where a repository cut from Iron-Flow holds each file, and where Iron-Flow does.
+# The scan kit, both layouts: where an open repository holds each file, and where Iron-Flow does.
 KIT = (".github/workflows/scans.yml", "scripts/security/split-scanners/scans.yml",
        ".githooks/pre-push", "scripts/security/split-scanners/pre-push",
        ".github/scanners/secret-scan.sh", ".claude/skills/commit-push/secret-scan.sh",

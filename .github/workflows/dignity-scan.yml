@@ -7,11 +7,10 @@
 #       name: dignity
 #       uses: dapp-it/ironflow-omphalos/.github/workflows/dignity-scan.yml@<40-character commit sha>
 #
-# The default branch's ruleset requires its check, dignity / scan. Its step is Iron-Flow's scripts/security/dignity_scan.py, byte
-# for byte: Iron-Flow's split_scanners.py stage writes it in and its repo_kit.py check proves it equal, so no repository holds a
-# copy and a fix lands in Iron-Flow. Over the caller's checkout: no settings file names a switch for human dignity, no main source
-# reads one from the environment, no main source spells two of the protected facts as a list; a checkout without a file is never
-# green. Python runs isolated (-I). No container engine, no secret, no cache, no upload; the token is read-only. The checkout pin
+# The default branch's ruleset requires its check, dignity / scan. Its step is written here and nowhere else: a repository calls this
+# workflow and holds no copy, so a fix lands here. Over the caller's checkout: no settings file names a switch for human dignity, no
+# main source reads one from the environment, no main source spells two of the protected facts as a list; a checkout without a file is
+# never green. Python runs isolated (-I). No container engine, no secret, no cache, no upload; the token is read-only. The checkout pin
 # is the one maven-verify.yml uses.
 name: dignity-scan
 
@@ -47,18 +46,16 @@ jobs:
 
           Iron-Flow's HumanDignityStandsFirstInvariantTest, and iron-open-guards' HumanDignityGuardTest in every repository built on the open
           parent, read a repository's settings for a switch and its Java for a second list of the protected facts. A repository without Maven
-          (npm, Python, a compose distribution, resources) never runs either, so the repository kit runs this scan over every staged repository
-          in `repo_kit.py check` and `ready`: one scan, here, and no copy of it in a repository. It is never weaker than Iron-Flow's guard:
+          (npm, Python, a compose distribution, resources) never runs either, so its workflow calls this scan: one scan, here, and no copy of it
+          in a repository. It is never weaker than Iron-Flow's guard:
             - no settings file names a switch: Iron-Flow's file names and its pattern, verbatim (MAIN_SETTINGS, A_SWITCH), and beside them the
               settings of npm, Python, compose, a container image, a pom and a workflow; a quoted key (JSON, TOML) and an XML element too;
             - no main source reads a switch from the environment, a system property or a Spring property, by its name or by a constant of the
               same file, on one line or over several (what a Java class is bound to, the two Java guards read);
             - no main source spells two of the protected facts as a list: Java under src/main/java as Iron-Flow reads it, and TypeScript,
               JavaScript and Python outside the tests, in any quotes.
-            python3 scripts/security/dignity_scan.py ROOT...   exit 1 with one line per fault, each starting with the file it is about; a ROOT
-                                                               without a file is a fault too, so a run that read nothing is never green
-          In a repository's own CI the scan is the step of omphalos's dignity-scan.yml, byte for byte: split_scanners.py stage writes it in,
-          the kit proves it equal, and every repository calls that workflow by an omphalos commit instead of holding a copy.
+          Called with one or more roots; exit 1 with one line per fault, each starting with the file it is about. A root without a file is a
+          fault too, so a run that read nothing is never green.
           """
           import os
           import re

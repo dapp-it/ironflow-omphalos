@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # The three scans of this repository on every push to main or dev and every pull request into them: the secret scan, the
-# third-party texts and the sealed texts. The scanners are files of this repository (.github/scanners/), byte-equal copies of
-# Iron-Flow's, so the run needs no other tree. The token is read-only, nothing is cached or uploaded, and every action is pinned
-# to a commit; Iron-Flow's own workflows use the same pins.
+# third-party texts and the sealed texts. The scanners are this repository's own files (.github/scanners/), so the run needs no other
+# tree. The token is read-only, nothing is cached or uploaded, and every action is pinned to a commit.
 #
 # What CI cannot hold stays on the machine: the local secret values, the private words and the
 # sealed reference set. So here the secret scan runs with WQ_SCAN_CI=1 (patterns, keys, paths, packed files; it says which two

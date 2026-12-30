@@ -13,9 +13,9 @@
 //     paper" is no author.
 // Red: the line names the file. Record whose text it is and take the text out of git.
 //
-// THIRD_PARTY_TEXTS_REPO names the checkout to judge; nothing is excused there. Without it the check judges Iron-Flow, where it is written,
-// and reads its scripts/security/third-party-texts.house.json: Iron-Flow's further names for its own side, and its files from before the rule,
-// each with the reason. That file stays in Iron-Flow; a repository cut from it carries this one alone.
+// THIRD_PARTY_TEXTS_REPO names the checkout to judge; nothing is excused there. This repository's workflow and its hook always name it.
+// Without it the check judges Iron-Flow, where it came from, and reads its scripts/security/third-party-texts.house.json: Iron-Flow's
+// further names for its own side, and its files from before the rule, each with the reason. That file is Iron-Flow's alone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -167,7 +167,7 @@ test("a planted copy is refused whatever its name, its encoding or its place, an
   }
 });
 
-// A repository cut from Iron-Flow names itself in THIRD_PARTY_TEXTS_REPO (its CI step and its pre-push hook). Nothing was recorded before
+// An open repository names itself in THIRD_PARTY_TEXTS_REPO (its CI step and its pre-push hook). Nothing was recorded before
 // the rule there, so a copy of a file Iron-Flow recorded is refused like any other. Run in a child, which this test skips, so the child
 // does not start a child of its own.
 test("THIRD_PARTY_TEXTS_REPO points the check at another repository, where nothing was recorded before the rule", { skip: OVERRIDDEN && "the child run" }, () => {

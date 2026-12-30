@@ -37,10 +37,9 @@ import org.yaml.snakeyaml.constructor.SafeConstructor;
  * needs no Node to keep them. The files are the ones git holds or would add ({@code git ls-files --cached --others
  * --exclude-standard}): a new file needs its entry before it is committed. No git, no registry, no family or no file fails.
  *
- * <p>Where a family may take its files from is pinned by one set of vectors, {@value #PLACES}: Iron-Flow's own, staged into every
- * repository byte for byte by its {@code scripts/security/split_scanners.py}, so that two lists never drift apart. The guard
- * reads that copy and keeps no list of its own, and it checks its rule against the vectors before it judges a registry, as
- * Iron-Flow's does: a copy it cannot read, or one without a place of each verdict, is a fault.
+ * <p>Where a family may take its files from is pinned by one set of vectors, {@value #PLACES}, which every repository holds a copy
+ * of. The guard keeps no list of its own, and it checks its rule against the vectors before it judges a registry: a copy it
+ * cannot read, or one without a place of each verdict, is a fault.
  */
 class FileRegistryGuardTest {
 

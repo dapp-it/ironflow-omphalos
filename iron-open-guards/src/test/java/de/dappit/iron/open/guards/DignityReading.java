@@ -17,7 +17,7 @@ import java.util.regex.Pattern;
 /**
  * What the guards of human dignity read in a source, a declaration and a settings file (rule 1 of Iron-Flow). Two guards judge with
  * it: {@code HumanDignityGuardTest} in every open repository and {@code HumanDignityStandsFirstInvariantTest} over Iron-Flow itself.
- * Iron-Flow holds the two copies of this file equal but for the package and the licence line, so a hole closed in one is closed in both.
+ * Each has its own copy of this file. This one is the source for the open repositories; Iron-Flow repairs its own.
  *
  * <p>It reads CODE ({@link JavaSource}): a question in a comment or in a string asks nobody. A question under a condition asks only
  * sometimes, so it counts when it is a statement of its own in its door's method, nothing returned before it, and no block around it
