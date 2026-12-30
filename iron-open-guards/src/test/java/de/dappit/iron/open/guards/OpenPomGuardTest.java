@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -27,7 +28,7 @@ import org.w3c.dom.Element;
  *       {@code com.dappit}, the group the Iron-Flow main repository, which holds that edition, built under before.</li>
  *   <li>An artifact of {@code de.dappit} only when it stands on the list of the open ones ({@link OpenArtifacts}), wherever the pom
  *       names it: a parent, a dependency of any scope and type, a managed one, a plugin, a profile, a setting that writes its
- *       coordinates in one line. The repository's own modules need no entry: its own poms name them ({@link OwnModules}). An
+ *       coordinates in one line. The repository's own modules, in its own version, need no entry: its root names them ({@link OwnModules}). An
  *       {@code <exclusion>} may name any artifact, because it keeps it out. A group is written out, never a property, so that a
  *       reader sees whose the artifact is.</li>
  *   <li>The DGS platform import stands in {@code iron-open-dgs-bom} alone. A pom names {@code com.netflix.graphql.dgs} or the
@@ -45,7 +46,7 @@ class OpenPomGuardTest {
     static final String BUSL_PROPERTY = "iron.licence.busl.";
 
     /** Coordinates of ours in one line, as a plugin's settings write them: {@code de.dappit:iron-open-guards:test-jar:tests}. */
-    private static final Pattern IN_ONE_LINE = Pattern.compile("(?<![\\w.-])((?:de|com)\\.dappit(?:\\.[\\w.-]+)?):([^\\s:]+)");
+    private static final Pattern IN_ONE_LINE = Pattern.compile("(?<![\\w.-])((?:de|com)\\.dappit(?:\\.[\\w.-]+)?):([^\\s:]+)((?::[^\\s:,;]+)*+)");
 
     @Test
     void everyPomOfTheRepositoryIsOpen() throws IOException {
@@ -53,13 +54,18 @@ class OpenPomGuardTest {
         List<Path> poms = Repository.poms(root);
 
         assertThat(poms).as("poms of the repository").isNotEmpty();
-        assertThat(faults(root, poms)).as("poms that name another edition, or DGS where it is not used").isEmpty();
+        assertThat(faults(root, poms, OwnModules.ofThisBuild())).as("poms that name another edition, or DGS where it is not used").isEmpty();
+    }
+
+    /** Every rule above, over the poms of a planted repository, whose build has nothing on its command line. */
+    static List<String> faults(Path root, List<Path> poms) throws IOException {
+        return faults(root, poms, OwnModules.of(root, Map.of()));
     }
 
     /** Every rule above, over these poms; each fault names the pom and the element. */
-    static List<String> faults(Path root, List<Path> poms) throws IOException {
+    static List<String> faults(Path root, List<Path> poms, OwnModules own) throws IOException {
         List<String> out = new ArrayList<>();
-        Set<String> open = OpenArtifacts.all(root);
+        Set<String> open = OpenArtifacts.all(own);
         for (Path file : poms) {
             Poms.Pom pom = Poms.read(file);
             String rel = Repository.relative(root, file);
@@ -91,7 +97,7 @@ class OpenPomGuardTest {
                 if (value.contains("${")) {
                     out.add(at + " names its group by a property; write the group out");
                 } else if (OpenArtifacts.ours(value) && (holder != project || OpenArtifacts.former(value))) { // its own name is no dependency
-                    String refusal = OpenArtifacts.refusal(value, Poms.text(holder, "artifactId"), open);
+                    String refusal = OpenArtifacts.refusal(value, Poms.text(holder, "artifactId"), own.version(file, holder), open);
                     if (refusal != null) {
                         out.add(at + " " + refusal);
                     }
@@ -103,9 +109,9 @@ class OpenPomGuardTest {
                 }
                 Matcher named = IN_ONE_LINE.matcher(one.getTextContent());
                 while (named.find()) {
-                    String refusal = OpenArtifacts.refusal(named.group(1), named.group(2), open);
+                    String refusal = OpenArtifacts.refusal(named.group(1), named.group(2), own.version(file, named.group(3)), open);
                     if (refusal != null) {
-                        out.add(rel + ": " + Poms.where(one) + " " + named.group() + " " + refusal);
+                        out.add(rel + ": " + Poms.where(one) + " " + named.group(1) + ":" + named.group(2) + " " + refusal);
                     }
                 }
             }
@@ -240,30 +246,119 @@ class OpenPomGuardTest {
                 + "</plugin></plugins></build>")).isEmpty();
     }
 
-    /** A repository's own modules are told by its own poms: the list is for what comes from elsewhere. */
+    private static final String OWN = "<groupId>de.dappit</groupId><artifactId>suite-lib</artifactId>";
+
+    /**
+     * A repository of version 1: its root names {@code lib}, {@code group}, {@code svc}, {@code bom} and, in a profile, {@code extra}, and
+     * {@code group} names {@code below}. {@code managed} is what the root manages, {@code svc} is put into the pom of that module.
+     */
+    private Path suite(String name, String managed, String svc) throws IOException {
+        Path root = tmp.resolve(name);
+        Planted.pom(root, "<groupId>de.dappit</groupId><artifactId>suite</artifactId><version>${revision}</version><properties><revision>1</revision>"
+                + "<old>0.9</old></properties><modules><module>lib</module><module>group</module><module>svc/pom.xml</module><module>./bom</module></modules>"
+                + "<profiles><profile><id>x</id><modules><module>extra</module></modules></profile></profiles>"
+                + "<dependencyManagement><dependencies>" + managed + "</dependencies></dependencyManagement>");
+        String parent = "<parent><groupId>de.dappit</groupId><artifactId>suite</artifactId><version>${revision}</version>";
+        Planted.pom(root.resolve("lib"), parent + "</parent><artifactId>suite-lib</artifactId>");
+        Planted.pom(root.resolve("extra"), parent + "</parent><artifactId>suite-extra</artifactId>");
+        Planted.pom(root.resolve("group"), parent + "</parent><artifactId>suite-group</artifactId><modules><module>below</module></modules>");
+        Planted.pom(root.resolve("group/below"), parent + "<relativePath>../../pom.xml</relativePath></parent><groupId>de.dappit.suite</groupId><artifactId>below</artifactId>");
+        Planted.pom(root.resolve("bom"), parent + "</parent><artifactId>suite-bom</artifactId><dependencyManagement><dependencies><dependency>" + OWN
+                + "<version>${project.version}</version></dependency></dependencies></dependencyManagement>");
+        Planted.pom(root.resolve("svc"), parent + "</parent><artifactId>suite-svc</artifactId>" + svc);
+        return root;
+    }
+
+    private static String dependency(String body) {
+        return "<dependencies><dependency>" + body + "</dependency></dependencies>";
+    }
+
+    private static String scan(String text) {
+        return "<build><plugins><plugin><artifactId>p</artifactId><configuration><scan>" + text + "</scan></configuration></plugin></plugins></build>";
+    }
+
+    /** A repository's own modules are the ones its root names, down through theirs: the list is for what comes from elsewhere. */
     @Test
     void aRepositorysOwnModulesNeedNoEntryOnTheList() throws IOException {
-        Path root = tmp.resolve("suite");
-        String own = "<groupId>de.dappit</groupId><artifactId>suite-lib</artifactId>";
-        Planted.pom(root, "<groupId>de.dappit</groupId><artifactId>suite</artifactId><version>1</version><modules><module>lib</module><module>svc</module></modules>"
-                + "<dependencyManagement><dependencies><dependency>" + own + "<version>1</version></dependency></dependencies></dependencyManagement>");
-        Planted.pom(root.resolve("lib"), Planted.parentInRepo("de.dappit", "suite") + "<artifactId>suite-lib</artifactId>");
-        Planted.pom(root.resolve("below"), Planted.parentInRepo("de.dappit", "suite") + "<groupId>de.dappit.suite</groupId><artifactId>below</artifactId>");
-        Planted.pom(root.resolve("svc"), Planted.parentInRepo("de.dappit", "suite") + "<artifactId>suite-svc</artifactId><dependencies><dependency>" + own
-                + "</dependency><dependency>" + own + "<type>test-jar</type><scope>test</scope></dependency><dependency><groupId>de.dappit.suite</groupId>"
-                + "<artifactId>below</artifactId></dependency></dependencies><build><plugins><plugin><artifactId>p</artifactId><configuration><scan>"
-                + "de.dappit:suite-lib:test-jar:tests</scan></configuration></plugin></plugins></build>");
-        assertThat(faults(root, Repository.poms(root))).isEmpty();
-
-        Planted.pom(root.resolve("other"), Planted.parentInRepo("de.dappit", "suite") + "<artifactId>other</artifactId><dependencies><dependency>" + INTERNAL
-                + "</dependency><dependency><groupId>de.dappit</groupId><artifactId>below</artifactId></dependency></dependencies>");
-        for (String planted : List.of("lib/src/test/resources/x", "lib/src/main/java/x", "lib/src/it/x")) {
-            Planted.pom(root.resolve(planted), "<groupId>de.dappit</groupId><artifactId>iron-auth</artifactId><version>1</version>");
+        String managed = "<dependency>" + OWN + "<version>${project.version}</version></dependency>";
+        String imported = "<dependency><groupId>de.dappit</groupId><artifactId>suite-bom</artifactId><version>1</version><type>pom</type><scope>import</scope></dependency>";
+        int i = 0;
+        for (List<String> one : List.of(
+                List.of("", ""), List.of(managed, dependency(OWN)), List.of(imported, dependency(OWN)),
+                List.of(managed, "<profiles><profile><id>y</id>" + dependency(OWN) + "</profile></profiles>"),
+                List.of("", dependency(OWN + "<version>1</version>")), List.of("", dependency(OWN + "<version>${revision}</version>")),
+                List.of("", dependency(OWN + "<version>${project.version}</version><type>test-jar</type><scope>test</scope>")),
+                List.of("", "<properties><lib>${project.parent.version}</lib></properties>" + dependency(OWN + "<version>${lib}</version>")),
+                List.of("", dependency("<groupId>de.dappit</groupId><artifactId>suite-extra</artifactId><version>1</version>")),
+                List.of("", dependency("<groupId>de.dappit.suite</groupId><artifactId>below</artifactId><version>1</version>")),
+                List.of(managed, "<build><plugins><plugin><artifactId>p</artifactId><configuration><paths><path>" + OWN + "</path></paths></configuration></plugin></plugins></build>"),
+                List.of("", scan("de.dappit:suite-lib:test-jar:tests")), List.of("", scan("de.dappit:suite-lib:1")), List.of("", scan("de.dappit:suite-lib:jar:${revision}")))) {
+            Path root = suite("own-" + i++, one.get(0), one.get(1));
+            assertThat(faults(root, Repository.poms(root))).as(one.toString()).isEmpty();
         }
-        assertThat(faults(root, Repository.poms(root))).as("another artifact, a name in another group, and a pom that is a file of a test")
-                .satisfiesExactly(
-                        one -> assertThat(one).startsWith("other/pom.xml: dependencies/dependency de.dappit:iron-auth is not on the list"),
-                        one -> assertThat(one).startsWith("other/pom.xml: dependencies/dependency de.dappit:below is not on the list"));
+    }
+
+    /** A version the build's command line sets is the repository's own then, in place of the one its root writes. */
+    @Test
+    void theVersionOnTheCommandLineIsTheRepositorysOwn() throws IOException {
+        Path root = suite("command-line", "", dependency(OWN + "<version>${revision}</version>"));
+        assertThat(faults(root, Repository.poms(root), OwnModules.of(root, Map.of("revision", "3")))).isEmpty();
+
+        Path written = suite("written", "", dependency(OWN + "<version>1</version>"));
+        assertThat(faults(written, Repository.poms(written), OwnModules.of(written, Map.of("revision", "3")))).singleElement().asString()
+                .startsWith("svc/pom.xml: dependencies/dependency de.dappit:suite-lib is not on the list").contains("in version 1 ");
+    }
+
+    /** An artifact of the same name in another version is no module of this repository: it comes from elsewhere. */
+    @Test
+    void anOwnModuleInAnotherVersionIsRefused() throws IOException {
+        int i = 0;
+        for (String body : List.of(dependency(OWN + "<version>0.9</version>"), dependency(OWN + "<version>${old}</version>"), dependency(OWN + "<version>[1,2)</version>"),
+                dependency(OWN + "<version>LATEST</version>"), dependency(OWN + "<version>${nobody.says}</version>"), dependency(OWN + "<version>10</version>"),
+                "<properties><revision>0.9</revision></properties>" + dependency(OWN + "<version>${revision}</version>"),
+                "<build><plugins><plugin>" + OWN + "<version>0.9</version></plugin></plugins></build>", scan("de.dappit:suite-lib:0.9"),
+                scan("de.dappit:suite-lib:jar:tests:${old}"), scan("de.dappit:suite-lib:LATEST"))) {
+            Path root = suite("version-" + i++, "", body);
+            assertThat(faults(root, Repository.poms(root))).as(body).singleElement().asString()
+                    .startsWith("svc/pom.xml: ").contains("de.dappit:suite-lib is not on the list of the open artifacts");
+        }
+
+        Path unsaid = suite("unsaid", "", dependency(OWN));
+        assertThat(faults(unsaid, Repository.poms(unsaid))).as("no pom here says the version, so another one does").singleElement().asString()
+                .startsWith("svc/pom.xml: dependencies/dependency de.dappit:suite-lib is not on the list");
+
+        Path managed = suite("managed", "<dependency>" + OWN + "<version>0.9</version></dependency>", dependency(OWN));
+        assertThat(faults(managed, Repository.poms(managed))).as("where the version stands, and where it is used").satisfiesExactly(
+                one -> assertThat(one).startsWith("pom.xml: dependencyManagement/dependencies/dependency de.dappit:suite-lib is not on the list").contains("in version 0.9"),
+                one -> assertThat(one).startsWith("svc/pom.xml: dependencies/dependency de.dappit:suite-lib is not on the list").contains("in version 0.9"));
+
+        Path parent = suite("parent", "", "");
+        Planted.pom(parent.resolve("svc"), "<parent><groupId>de.dappit</groupId><artifactId>suite</artifactId><version>0.9</version></parent><artifactId>suite-svc</artifactId>");
+        assertThat(faults(parent, Repository.poms(parent))).singleElement().asString().startsWith("svc/pom.xml: parent de.dappit:suite is not on the list");
+
+        Path apart = suite("apart", "", dependency(OWN + "<version>2</version>"));
+        Planted.pom(apart.resolve("lib"), "<parent><groupId>de.dappit</groupId><artifactId>suite</artifactId><version>${revision}</version></parent><artifactId>suite-lib</artifactId><version>2</version>");
+        Planted.pom(apart.resolve("bom"), "<groupId>org.example</groupId><artifactId>bom</artifactId><version>1</version>");
+        assertThat(faults(apart, Repository.poms(apart))).as("a module that leaves the repository's version").singleElement().asString()
+                .startsWith("svc/pom.xml: dependencies/dependency de.dappit:suite-lib is not on the list");
+    }
+
+    /** A pom the build does not reach makes nothing the repository's own, wherever it lies. */
+    @Test
+    void aPomNoModuleNamesMakesNothingTheRepositorysOwn() throws IOException {
+        for (String place : List.of("tools", "lib/tools", "group/other", "lib/src/test/resources/x", "lib/src/main/java/x", "lib/src/it/x")) {
+            Path root = suite("stray-" + place.replace('/', '-'), "", dependency(INTERNAL + "<version>1</version>"));
+            Planted.pom(root.resolve(place), "<groupId>de.dappit</groupId><artifactId>iron-auth</artifactId><version>1</version>");
+            assertThat(faults(root, Repository.poms(root))).as(place).singleElement().asString()
+                    .startsWith("svc/pom.xml: dependencies/dependency de.dappit:iron-auth is not on the list");
+        }
+        Path root = suite("outside", "", dependency(INTERNAL + "<version>1</version>"));
+        Files.writeString(root.resolve("pom.xml"), Files.readString(root.resolve("pom.xml")).replace("<module>lib</module>", "<module>lib</module><module>../beside</module>"));
+        Planted.pom(tmp.resolve("beside"), "<groupId>de.dappit</groupId><artifactId>iron-auth</artifactId><version>1</version>");
+        assertThat(faults(root, Repository.poms(root))).as("a module outside the repository").singleElement().asString().contains("de.dappit:iron-auth is not on the list");
+
+        Path other = suite("other-group", "", dependency("<groupId>de.dappit</groupId><artifactId>below</artifactId><version>1</version>"));
+        assertThat(faults(other, Repository.poms(other))).as("a name in another group").hasSize(1);
     }
 
     @Test

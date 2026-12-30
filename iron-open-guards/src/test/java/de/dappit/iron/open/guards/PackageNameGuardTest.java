@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -58,7 +59,8 @@ class PackageNameGuardTest {
 
     @Test
     void everyJarWithAPackageOfOursIsAnOpenArtifact() throws IOException {
-        Jars jars = jars(Repository.testClassPath(), OpenArtifacts.all(Repository.root()), Repository.root());
+        OwnModules own = OwnModules.ofThisBuild();
+        Jars jars = jars(Repository.testClassPath(), OpenArtifacts.all(own), own);
 
         assertThat(jars.read()).as("jars read (JUnit's among them)").isPositive();
         assertThat(jars.faults()).as("jars on the test class path with a package of ours that are not open artifacts").isEmpty();
@@ -125,7 +127,7 @@ class PackageNameGuardTest {
     record Jars(int read, List<String> faults) {
     }
 
-    static Jars jars(List<String> classPath, Set<String> open, Path root) throws IOException {
+    static Jars jars(List<String> classPath, Set<String> open, OwnModules own) throws IOException {
         List<String> faults = new ArrayList<>();
         int read = 0;
         for (String entry : classPath) {
@@ -145,8 +147,8 @@ class PackageNameGuardTest {
                 continue;
             }
             LicenceDirectionGuardTest.Installed found = LicenceDirectionGuardTest.installed(jar);
-            String refusal = found != null ? OpenArtifacts.refusal(found.group(), found.artifact(), open)
-                    : OwnModules.builder(root, jar) != null ? null // this build has just packed it, and its sources are read above
+            String refusal = found != null ? OpenArtifacts.refusal(found.group(), found.artifact(), found.version(), open)
+                    : own.packed(jar) ? null // this build has just packed it, and its sources are read above
                     : "it lies in no Maven repository layout, so it is no artifact of the list of the open ones";
             if (refusal != null) {
                 faults.add(jar + ": holds " + held.get(0) + ", and " + (found == null ? "" : found.group() + ":" + found.artifact() + " ") + refusal);
@@ -274,9 +276,9 @@ class PackageNameGuardTest {
         Path broken = Planted.write(root.resolve("libs/broken.jar"), "no jar");
 
         assertThat(jars(List.of(internal.toString(), renamed.toString(), former.toString(), loose.toString(), broken.toString()),
-                OpenArtifacts.all(), root).faults()).satisfiesExactly(
+                OpenArtifacts.all(), OwnModules.of(root, Map.of())).faults()).satisfiesExactly(
                         one -> assertThat(one).isEqualTo(internal + ": holds de/dappit/iron/auth/A.class, and de.dappit:iron-auth is not on the list"
-                                + " of the open artifacts (open-artifacts.txt of iron-open-guards), and no pom of this repository builds it"),
+                                + " of the open artifacts (open-artifacts.txt of iron-open-guards), and in version 2.1.0 it is no module of this repository: one the root's <modules> name, in the root's version"),
                         one -> assertThat(one).contains("holds META-INF/versions/25/de/dappit/iron/auth/A.class, and org.example:lib is not on"),
                         one -> assertThat(one).contains("holds com/dappit/iron/dto/Dto.class, a package that is not in de.dappit"),
                         one -> assertThat(one).contains("libs/thing.zip: holds de/dappit/iron/auth/A.class, and it lies in no Maven repository layout"),
@@ -286,19 +288,30 @@ class PackageNameGuardTest {
     /** Maven hands a module the jar another module of the same build has just packed: it lies beside that module's pom. */
     @Test
     void aJarThisRepositoryBuiltItselfPasses() throws IOException {
-        Planted.pom(root, "<groupId>de.dappit</groupId><artifactId>suite</artifactId><version>1</version>");
+        Planted.pom(root, "<groupId>de.dappit</groupId><artifactId>suite</artifactId><version>1</version><modules><module>lib</module></modules>");
         Planted.pom(root.resolve("lib"), Planted.parentInRepo("de.dappit", "suite") + "<artifactId>suite-lib</artifactId>");
+        Planted.pom(root.resolve("stray"), Planted.parentInRepo("de.dappit", "suite") + "<artifactId>stray</artifactId>");
+        OwnModules own = OwnModules.of(root, Map.of());
         Path main = Planted.zip(root.resolve("lib/target/suite-lib-1.jar"), "de/dappit/lib/A.class");
         Path tests = Planted.zip(root.resolve("lib/target/suite-lib-1-tests.jar"), "de/dappit/lib/ATest.class");
-        assertThat(jars(List.of(main.toString(), tests.toString()), OpenArtifacts.all(root), root)).isEqualTo(new Jars(2, List.of()));
+        assertThat(jars(List.of(main.toString(), tests.toString()), OpenArtifacts.all(own), own)).isEqualTo(new Jars(2, List.of()));
 
-        Path former = Planted.zip(root.resolve("lib/target/suite-lib-2.jar"), "com/dappit/lib/A.class");
+        Path former = Planted.zip(root.resolve("lib/target/suite-lib-1-former.jar"), "com/dappit/lib/A.class");
         Path other = Planted.zip(root.resolve("lib/target/iron-auth-2.1.0.jar"), "de/dappit/iron/auth/A.class");
         Path below = Planted.zip(root.resolve("lib/target/x/suite-lib-1.jar"), "de/dappit/iron/auth/A.class");
         Path loose = Planted.zip(root.resolve("lib/suite-lib-1.jar"), "de/dappit/iron/auth/A.class");
         Path nobodys = Planted.zip(root.resolve("tools/target/suite-lib-1.jar"), "de/dappit/iron/auth/A.class");
-        assertThat(jars(List.of(former.toString(), other.toString(), below.toString(), loose.toString(), nobodys.toString()), OpenArtifacts.all(root), root).faults())
-                .hasSize(5).allMatch(f -> f.contains("it lies in no Maven repository layout") || f.contains("suite-lib-2.jar: holds com/dappit/lib/A.class, a package"));
+        Path stray = Planted.zip(root.resolve("stray/target/stray-1.jar"), "de/dappit/iron/auth/A.class");
+        Path longer = Planted.zip(root.resolve("lib/target/suite-lib-10.jar"), "de/dappit/iron/auth/A.class");
+        assertThat(jars(List.of(stray.toString(), longer.toString()), OpenArtifacts.all(own), own).faults()).as("of no module, and of another version")
+                .hasSize(2).allMatch(f -> f.contains("it lies in no Maven repository layout"));
+        Path older = Planted.jarOf(root.resolve("m2"), "de.dappit", "suite-lib", "0.9", "de/dappit/iron/auth/A.class");
+        Path same = Planted.jarOf(root.resolve("m2"), "de.dappit", "suite-lib", "1", "de/dappit/lib/A.class");
+        assertThat(jars(List.of(older.toString(), same.toString()), OpenArtifacts.all(own), own).faults()).as("installed").singleElement().asString()
+                .startsWith(older + ": holds de/dappit/iron/auth/A.class, and de.dappit:suite-lib is not on the list");
+
+        assertThat(jars(List.of(former.toString(), other.toString(), below.toString(), loose.toString(), nobodys.toString()), OpenArtifacts.all(own), own).faults())
+                .hasSize(5).allMatch(f -> f.contains("it lies in no Maven repository layout") || f.contains("suite-lib-1-former.jar: holds com/dappit/lib/A.class, a package"));
     }
 
     @Test
@@ -306,7 +319,7 @@ class PackageNameGuardTest {
         Path open = Planted.jarOf(root, "de.dappit", "iron-common-dto", "2.1.0", "de/dappit/iron/dto/Dto.class");
         Path third = Planted.jarOf(root, "org.example", "lib", "1", "org/example/de.dappit/A.class");
 
-        assertThat(jars(List.of(open.toString(), third.toString(), root.toString()), OpenArtifacts.all(), root)).isEqualTo(new Jars(2, List.of()));
+        assertThat(jars(List.of(open.toString(), third.toString(), root.toString()), OpenArtifacts.all(), OwnModules.of(root, Map.of()))).isEqualTo(new Jars(2, List.of()));
     }
 
     private void source(String rel, String text) throws IOException {

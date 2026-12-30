@@ -2,6 +2,13 @@
 
 What each version brings, newest first. A version is released when its signed tag `v<version>` is in this repository.
 
+## 2.1.2, not released yet
+
+Stricter:
+
+- **A repository's own modules are the ones its root's `<modules>` name**, followed down, in the root's version. An artifact
+  of our group that is no such module, or is named in another version, needs its entry on the list of open artifacts.
+
 ## 2.1.1
 
 Security repairs, details follow in the advisory.

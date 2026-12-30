@@ -109,19 +109,9 @@ final class Licences {
 
     /** The pom of {@code parent}: in the repository by its relative path, else installed in one of the Maven repositories. */
     static Path parentPom(Path child, Element parent, Path root, List<Path> mavenRepositories) throws IOException {
-        Element rp = Poms.child(parent, "relativePath");
-        String relative = rp == null ? "../pom.xml" : rp.getTextContent().trim();
-        if (!relative.isEmpty()) {
-            Path candidate = child.getParent().resolve(relative).normalize();
-            if (Files.isDirectory(candidate)) {
-                candidate = candidate.resolve("pom.xml");
-            }
-            if (candidate.startsWith(root) && Files.isRegularFile(candidate)) {
-                Poms.Pom found = Poms.read(candidate);
-                if (Poms.text(parent, "artifactId").equals(found.artifactId())) {
-                    return candidate;
-                }
-            }
+        Path here = parentInRepository(child, parent, root);
+        if (here != null) {
+            return here;
         }
         String group = Poms.text(parent, "groupId");
         String artifact = Poms.text(parent, "artifactId");
@@ -134,6 +124,21 @@ final class Licences {
         }
         throw new IOException("the parent " + group + ":" + artifact + ":" + version + " of " + child
                 + " is neither in the repository nor installed in " + mavenRepositories);
+    }
+
+    /** The pom in the repository the parent's relative path leads to, when it has the parent's name; else null. */
+    static Path parentInRepository(Path child, Element parent, Path root) throws IOException {
+        Element rp = Poms.child(parent, "relativePath");
+        String relative = rp == null ? "../pom.xml" : rp.getTextContent().trim();
+        if (relative.isEmpty()) {
+            return null;
+        }
+        Path candidate = child.getParent().resolve(relative).normalize();
+        if (Files.isDirectory(candidate)) {
+            candidate = candidate.resolve("pom.xml");
+        }
+        return candidate.startsWith(root) && Files.isRegularFile(candidate)
+                && Poms.text(parent, "artifactId").equals(Poms.read(candidate).artifactId()) ? candidate : null;
     }
 
     /** Where Maven keeps the pom of {@code group:artifact:version} in a local repository. */

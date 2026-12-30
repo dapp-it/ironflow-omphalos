@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -40,7 +41,7 @@ class LicenceDirectionGuardTest {
 
     @Test
     void everyIronFlowArtifactThisBuildResolvedIsOpen() throws IOException {
-        Verdict verdict = judge(Repository.testClassPath(), Repository.mavenRepositories(), OpenArtifacts.all(Repository.root()));
+        Verdict verdict = judge(Repository.testClassPath(), Repository.mavenRepositories(), OpenArtifacts.all(OwnModules.ofThisBuild()));
 
         assertThat(verdict.entries()).as("entries of the test class path").isPositive();
         assertThat(verdict.installedJars()).as("jars read in a Maven repository layout (JUnit's among them)").isPositive();
@@ -74,7 +75,7 @@ class LicenceDirectionGuardTest {
             }
             ours++;
             String gav = found.group() + ":" + found.artifact() + ":" + found.version();
-            String refusal = OpenArtifacts.refusal(found.group(), found.artifact(), open);
+            String refusal = OpenArtifacts.refusal(found.group(), found.artifact(), found.version(), open);
             if (refusal != null) {
                 faults.add(gav + ": " + refusal);
                 continue;
@@ -189,8 +190,8 @@ class LicenceDirectionGuardTest {
         Verdict verdict = judge(List.of(internal.toString(), below.toString(), open.toString()), List.of());
         assertThat(verdict.oursJudged()).isEqualTo(3);
         assertThat(verdict.faults()).containsExactly(
-                "de.dappit:iron-auth:2.1.0: is not on the list of the open artifacts (open-artifacts.txt of iron-open-guards), and no pom of this repository builds it",
-                "de.dappit.iron:iron-common-dto:2.1.0: is not on the list of the open artifacts (open-artifacts.txt of iron-open-guards), and no pom of this repository builds it");
+                "de.dappit:iron-auth:2.1.0: is not on the list of the open artifacts (open-artifacts.txt of iron-open-guards), and in version 2.1.0 it is no module of this repository: one the root's <modules> name, in the root's version",
+                "de.dappit.iron:iron-common-dto:2.1.0: is not on the list of the open artifacts (open-artifacts.txt of iron-open-guards), and in version 2.1.0 it is no module of this repository: one the root's <modules> name, in the root's version");
     }
 
     /** An installed module of the repository under test is known by its own poms; its licence is judged like any other's. */
@@ -198,13 +199,17 @@ class LicenceDirectionGuardTest {
     void anInstalledModuleOfThisRepositoryPassesByItsOwnPomAndItsLicenceCounts() throws IOException {
         Path root = maven.resolve("suite");
         Planted.pom(root, "<groupId>de.dappit</groupId><artifactId>suite-lib</artifactId><version>1</version>");
-        Path own = Planted.jarOf(maven, "de.dappit", "suite-lib", "1");
+        OwnModules own = OwnModules.of(root, Map.of());
+        Path same = Planted.jarOf(maven, "de.dappit", "suite-lib", "1");
+        Path older = Planted.jarOf(maven, "de.dappit", "suite-lib", "0.9");
+        assertThat(judge(List.of(same.toString(), older.toString()), List.of(), OpenArtifacts.all(own)).faults()).as("the same name in another version")
+                .singleElement().asString().startsWith("de.dappit:suite-lib:0.9: is not on the list of the open artifacts");
         Path other = Planted.jarOf(maven, "de.dappit", "iron-auth", "1");
-        assertThat(judge(List.of(own.toString(), other.toString()), List.of(), OpenArtifacts.all(root)).faults())
+        assertThat(judge(List.of(same.toString(), other.toString()), List.of(), OpenArtifacts.all(own)).faults())
                 .singleElement().asString().startsWith("de.dappit:iron-auth:1: is not on the list of the open artifacts");
 
         Planted.install(maven, "de.dappit", "suite-lib", "1", Planted.BUSL_NAME, null);
-        assertThat(judge(List.of(own.toString()), List.of(), OpenArtifacts.all(root)).faults()).singleElement().asString().contains("publishes BUSL-1.1");
+        assertThat(judge(List.of(same.toString()), List.of(), OpenArtifacts.all(own)).faults()).singleElement().asString().contains("publishes BUSL-1.1");
     }
 
     @Test
