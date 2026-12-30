@@ -24,7 +24,8 @@ Omphalos is the navel stone of Delphi, from which every road was measured.
 - **The reusable workflows** in `.github/workflows/`: `maven-verify.yml` (the tests, with a floor on the number of
   tests that ran; for another repository it first builds the parent and the guards from the commit that repository names,
   so no registry is asked for them), `dignity-scan.yml` (human dignity's scan) and `codeql-analysis.yml` (GitHub's CodeQL). Other
-  repositories call them by commit sha; this repository calls the first two as its own on every push and pull request.
+  repositories call them by commit sha; this repository calls the first two as its own on every push to
+  `main` or `dev` and every pull request into them.
 
 ## What it is not
 

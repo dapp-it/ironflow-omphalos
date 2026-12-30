@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-# The three scans of this repository on every push to main and every pull request: the secret scan, the
+# The three scans of this repository on every push to main or dev and every pull request into them: the secret scan, the
 # third-party texts and the sealed texts. The scanners are files of this repository (.github/scanners/), byte-equal copies of
 # Iron-Flow's, so the run needs no other tree. The token is read-only, nothing is cached or uploaded, and every action is pinned
 # to a commit; Iron-Flow's own workflows use the same pins.
@@ -12,15 +12,16 @@ name: scans
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, dev]
   push:
-    branches: [main]
+    branches: [main, dev]
 
 permissions:
   contents: read
 
+# Each pushed commit keeps a result of its own; only the older run of a pull request is cancelled.
 concurrency:
-  group: scans-${{ github.ref }}
+  group: scans-${{ github.ref }}-${{ github.event_name == 'pull_request' && 'latest' || github.sha }}
   cancel-in-progress: true
 
 env:
