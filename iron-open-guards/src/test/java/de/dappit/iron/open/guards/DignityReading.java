@@ -81,6 +81,7 @@ final class DignityReading {
     static boolean namesASwitch(String name, String text) {
         return A_SWITCH.matcher(text).find() || MORE_SWITCHES.stream().anyMatch(one -> one.matcher(text).find())
                 || name.endsWith(".xml") && A_SWITCH_ELEMENT.matcher(text).find()
+                || SettingsReading.namesASwitchApart(name, text)
                 || name.endsWith(".java") && holdsASwitch(new Source(text));
     }
 
