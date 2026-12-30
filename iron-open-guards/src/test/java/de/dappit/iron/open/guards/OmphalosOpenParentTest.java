@@ -76,6 +76,17 @@ class OmphalosOpenParentTest {
                 .containsExactly("exact-versions", "one-opentelemetry-release-line");
     }
 
+    /** A bare version in a pattern of the enforcer means that version or any newer one; only the brackets make it that one alone. */
+    @Test
+    void theOneReleaseLineOfOpenTelemetryIsExactlyThatLine() throws IOException {
+        List<String> passed = Poms.descendants(plugin(parentPom(), "maven-enforcer-plugin"), "include").stream().map(e -> e.getTextContent().trim()).toList();
+
+        assertThat(passed).as("what the rule lets pass of each group").containsExactly(
+                "io.opentelemetry:*:[${opentelemetry-sdk.version}]", "io.opentelemetry:*:[${opentelemetry-sdk.version}-alpha]",
+                "io.opentelemetry.instrumentation:*:[${opentelemetry-instrumentation.version}]",
+                "io.opentelemetry.instrumentation:*:[${opentelemetry-instrumentation.version}-alpha]");
+    }
+
     @Test
     void theInstalledBomsCarryNoParentAndOnlyWhatTheyAreFor() throws IOException {
         Path root = Repository.root();

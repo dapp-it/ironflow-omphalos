@@ -556,7 +556,8 @@
                         </configuration>
                     </execution>
                     <!-- ONE OpenTelemetry release line per group, judged on the RESOLVED dependencies (see
-                         opentelemetry-instrumentation.version above). No version number is written here. -->
+                         opentelemetry-instrumentation.version above). No version number is written here. In a pattern
+                         a version in brackets is that version alone; without them it is that one or any newer. -->
                     <execution>
                         <?m2e ignore?>
                         <id>one-opentelemetry-release-line</id>
@@ -579,8 +580,8 @@
                                         <exclude>io.opentelemetry:*</exclude>
                                     </excludes>
                                     <includes>
-                                        <include>io.opentelemetry:*:${opentelemetry-sdk.version}</include>
-                                        <include>io.opentelemetry:*:${opentelemetry-sdk.version}-alpha</include>
+                                        <include>io.opentelemetry:*:[${opentelemetry-sdk.version}]</include>
+                                        <include>io.opentelemetry:*:[${opentelemetry-sdk.version}-alpha]</include>
                                     </includes>
                                     <message>An io.opentelemetry artifact resolved off Spring Boot's SDK line ${opentelemetry-sdk.version} (stable
                                         ${opentelemetry-sdk.version}, alpha ${opentelemetry-sdk.version}-alpha). Mixed lines fail at start with
@@ -592,8 +593,8 @@
                                         <exclude>io.opentelemetry.instrumentation:*</exclude>
                                     </excludes>
                                     <includes>
-                                        <include>io.opentelemetry.instrumentation:*:${opentelemetry-instrumentation.version}</include>
-                                        <include>io.opentelemetry.instrumentation:*:${opentelemetry-instrumentation.version}-alpha</include>
+                                        <include>io.opentelemetry.instrumentation:*:[${opentelemetry-instrumentation.version}]</include>
+                                        <include>io.opentelemetry.instrumentation:*:[${opentelemetry-instrumentation.version}-alpha]</include>
                                     </includes>
                                     <message>An io.opentelemetry.instrumentation artifact resolved off the open parent's instrumentation line
                                         ${opentelemetry-instrumentation.version} (stable ${opentelemetry-instrumentation.version}, alpha
