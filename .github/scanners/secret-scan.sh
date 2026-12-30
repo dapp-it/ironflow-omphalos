@@ -68,7 +68,7 @@ if [[ -n "${WQ_SCAN_RANGE:-}" ]]; then R=$WQ_SCAN_RANGE; else git fetch -q origi
 # A range git cannot resolve would otherwise scan an empty diff and print SCAN CLEAN.
 git rev-list --count "$R" >/dev/null || { echo "secret-scan: git cannot resolve the range '$R'" >&2; exit 2; }
 if [[ -z "$PLANTED" ]]; then
-  python3 -I "$HERE/planted.py" "${BASH_SOURCE[0]}" || { echo; echo "SCAN REFUSED: the scan does not pass its own test on this machine; do not push"; exit 2; }
+  python3 -IB "$HERE/planted.py" "${BASH_SOURCE[0]}" || { echo; echo "SCAN REFUSED: the scan does not pass its own test on this machine; do not push"; exit 2; }
 fi
 echo "repo $(pwd)"
 if [[ "$R" == *..* ]]; then echo "range $R: $(git rev-list --count "$R") commits, $(git diff --name-only "$R" | wc -l) files"
@@ -119,7 +119,7 @@ suspicious_paths() (   # a shell of its own, for nocasematch; matched in this sh
   done
 )
 echo "== suspicious paths"
-flagged="$(python3 -I "$HERE/range_lines.py" names "$R" | suspicious_paths)"
+flagged="$(python3 -IB "$HERE/range_lines.py" names "$R" | suspicious_paths)"
 if [[ -n "$flagged" ]]; then printf '%s\n' "$flagged"; status=1; else echo none; fi
 echo "== secret patterns"
 # ONE pattern list (LITERAL_RULES + the assignment rule below), read over EVERY commit's own added lines AND over the net diff
@@ -130,7 +130,7 @@ echo "== secret patterns"
 #    words. grep answers "binary file matches" INSTEAD of the lines after a NUL.
 #  - no grep at all, so a machine whose grep skips binary files cannot change the result.
 pattern_rc=0
-HERE="$HERE" RANGE="$R" BY_COMMIT="${WQ_SCAN_BY_COMMIT:-}" READ="${WQ_SCAN_READ:-}" python3 -I - <<'EOF' || pattern_rc=$?
+HERE="$HERE" RANGE="$R" BY_COMMIT="${WQ_SCAN_BY_COMMIT:-}" READ="${WQ_SCAN_READ:-}" python3 -IB - <<'EOF' || pattern_rc=$?
 import base64, collections, hashlib, itertools, json, os, re, subprocess, sys
 
 sys.path.insert(0, os.environ["HERE"])
@@ -555,7 +555,7 @@ echo "== local secret values"
 values_rc=0
 if [[ -n "$CI" ]]; then echo "local secret values not checked here (WQ_SCAN_CI=1): they lie on the machine only; its pre-push hook checks them"; else
 # local_values.py, beside this file, reads every file of the folder and says what it leaves out and what it cannot read.
-RANGE="$R" SECRETS_DIR="$SECRETS" python3 -I "$HERE/local_values.py" || values_rc=$?
+RANGE="$R" SECRETS_DIR="$SECRETS" python3 -IB "$HERE/local_values.py" || values_rc=$?
 fi
 if (( values_rc == 2 )); then echo; echo "SCAN REFUSED — the value check did not run; do not push"; exit 2; fi
 (( values_rc == 0 )) || status=1
@@ -568,7 +568,7 @@ if (( values_rc == 2 )); then echo; echo "SCAN REFUSED — the value check did n
 echo "== private words"
 words_rc=0
 if [[ -n "$CI" ]]; then echo "private words not checked here (WQ_SCAN_CI=1): the list lies on the machine only; its pre-push hook checks them"; else
-HERE="$HERE" RANGE="$R" LIST="${WQ_PRIVATE_WORDS:-}" python3 -I - <<'EOF' || words_rc=$?
+HERE="$HERE" RANGE="$R" LIST="${WQ_PRIVATE_WORDS:-}" python3 -IB - <<'EOF' || words_rc=$?
 import itertools, os, pathlib, re, subprocess, sys
 
 sys.path.insert(0, os.environ["HERE"])

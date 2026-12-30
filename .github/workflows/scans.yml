@@ -55,4 +55,4 @@ jobs:
         run: THIRD_PARTY_TEXTS_REPO="$GITHUB_WORKSPACE" node --test .github/scanners/third-party-texts.test.mjs
       - name: sealed texts, the scanner's self-test (the set is never in CI; the pre-push hook scans with it)
         if: ${{ !cancelled() }}
-        run: python3 -I .github/scanners/sealed-scan.py selftest
+        run: python3 -IB .github/scanners/sealed-scan.py selftest

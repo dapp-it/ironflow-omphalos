@@ -87,6 +87,7 @@ import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True      # a scan leaves the checkout as it found it
 from range_lines import added, as_made, messages, names, packed, printable  # noqa: E402  the one reader of a range, beside this file
 
 WORD = re.compile(r"[a-z0-9]+(?:[._/:-][a-z0-9]+)*")
@@ -633,7 +634,7 @@ def selftest(script):
                 env["WQ_SEALED_REFS"] = folder
             if judged is not None:
                 env[JUDGED] = judged
-            return subprocess.run([sys.executable, "-I", script, "--planted", "judge" if asked else "scan", rng, *asked, where], capture_output=True, text=True, errors="replace",
+            return subprocess.run([sys.executable, "-IB", script, "--planted", "judge" if asked else "scan", rng, *asked, where], capture_output=True, text=True, errors="replace",
                                   env=env, cwd=t, timeout=300)
 
         dirty = run("clean..HEAD", repo)

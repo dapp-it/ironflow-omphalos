@@ -63,7 +63,7 @@ read_tag() (   # a shell of its own, so its folder goes when it ends, refused or
   range="$before..$after"
   WQ_SCAN_REPO="$root" WQ_SCAN_RANGE="$range" bash "$scanners/secret-scan.sh" </dev/null >"$words/said" 2>&1 \
     && grep -qx 'SCAN CLEAN' "$words/said" || { cat "$words/said"; refuse "the secret scan of the name and the message of the tag $1 did not end clean"; }
-  python3 -I "$scanners/sealed-scan.py" scan "$range" "$root" </dev/null >"$words/said" 2>&1 \
+  python3 -IB "$scanners/sealed-scan.py" scan "$range" "$root" </dev/null >"$words/said" 2>&1 \
     && grep -qx 'SEALED CLEAN' "$words/said" || { cat "$words/said"; refuse "the sealed scan of the name and the message of the tag $1 did not end clean"; }
   echo "pre-push: the secret scan and the sealed scan read the name and the message of the tag $1"
 )
@@ -87,7 +87,7 @@ for line in "${pushed[@]}"; do
   fi
   rm -rf "$tree"
   (( texts == 0 )) || refuse "the third-party texts of $local_sha did not pass"
-  python3 -I "$scanners/sealed-scan.py" scan "$local_sha" "$root" </dev/null || refuse "the sealed scan of $local_sha did not end clean"
+  python3 -IB "$scanners/sealed-scan.py" scan "$local_sha" "$root" </dev/null || refuse "the sealed scan of $local_sha did not end clean"
   scanned=$((scanned + 1))
 done
 echo "pre-push: $scanned pushed commit(s), each through the three scans"

@@ -29,6 +29,7 @@ import sys
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.dont_write_bytecode = True      # a scan leaves the checkout as it found it
 from range_lines import DEEPEST, DOES_NOT_OPEN, MOST, OPENS, added, kind, messages, names, opened, packed, printable
 
 # ---- what a value looks like ---------------------------------------------------------------------------------------------------------------

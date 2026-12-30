@@ -1,3 +1,4 @@
-# Build output: never content.
+# Build output, and what Python keeps beside a script it imports: never content.
 target/
+__pycache__/
 .flattened-pom.xml
