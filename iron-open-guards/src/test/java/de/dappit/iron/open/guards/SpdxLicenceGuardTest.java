@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -126,6 +127,43 @@ class SpdxLicenceGuardTest {
         assertThat(judge(root, List.of()).faults())
                 .anyMatch(f -> f.contains("2 licences"))
                 .anyMatch(f -> f.contains("1 sources name BUSL-1.1"));
+    }
+
+    @Test
+    void aHeaderIsReadAsAWholeAndNotOnlyItsFirstLicence() throws IOException {
+        Path root = planted("expression", Planted.APACHE_NAME, "");
+        Path source = root.resolve("lib/src/main/java/b/B.java");
+        String label = "SPDX-License-Identifier: ";
+        Map<String, String> says = new LinkedHashMap<>();
+        says.put("// " + label + "Apache-2.0 AND BUSL-1.1\n", "Apache-2.0 AND BUSL-1.1");
+        says.put("// " + label + "Apache-2.0 OR GPL-3.0-only\n", "Apache-2.0 OR GPL-3.0-only");
+        says.put("// " + label + "Apache-2.0  WITH\tLLVM-exception\r\n", "Apache-2.0 WITH LLVM-exception");
+        says.put("// " + label + "Apache-2.0+\n", "Apache-2.0+");
+        says.put("// " + label + "Apache-2.0, BUSL-1.1\n", "Apache-2.0, BUSL-1.1");
+        says.put("// " + label + "(BUSL-1.1 OR Apache-2.0)\n", "(BUSL-1.1 OR Apache-2.0)");
+        says.put("/* " + label + "Apache-2.0 AND BUSL-1.1 */\n", "Apache-2.0 AND BUSL-1.1");
+        says.put("// " + label + "Apache-2.0\n// " + label + "BUSL-1.1\n", "Apache-2.0 and also BUSL-1.1");
+        says.put("/* " + label + "Apache-2.0 */ /* " + label + "BUSL-1.1 */\n", "Apache-2.0 and also BUSL-1.1");
+        says.put("// " + label + "\n// " + label + "Apache-2.0\n", "nothing and also Apache-2.0");
+        for (Map.Entry<String, String> one : says.entrySet()) {
+            Files.writeString(source, one.getKey() + "package b;\nclass B {}\n");
+
+            assertThat(judge(root, List.of()).faults()).as(one.getKey())
+                    .anyMatch(f -> f.startsWith("1 sources name " + one.getValue() + ", not Apache-2.0: "));
+        }
+    }
+
+    @Test
+    void theOpenLicenceIsReadInEveryKindOfComment() throws IOException {
+        Path root = planted("comments", Planted.APACHE_NAME, "");
+        Path source = root.resolve("lib/src/main/java/b/B.java");
+        String label = "SPDX-License-Identifier: Apache-2.0";
+        for (String head : List.of("// " + label + "\n", "// " + label + "  \r\n", "/* " + label + " */\n", "/*" + label + "*/\n",
+                "/*\n * " + label + "\n */\n", "// " + label + "\n// " + label + "\n")) {
+            Files.writeString(source, head + "package b;\nclass B {}\n");
+
+            assertThat(judge(root, List.of()).faults()).as(head).isEmpty();
+        }
     }
 
     @Test
